@@ -312,6 +312,13 @@ test('stats: when and where the customer watches, and streaks', function () {
     same(['Living room TV' => 2, 'Phone' => 2], $insights['devices'], 'devices, most used first');
     same(75, $insights['direct_share'], 'direct play share of plays where it is known');
     same([3, 3], [$insights['current_streak'], $insights['longest_streak']], 'three days in a row up to today');
+    same(30, count($insights['activity']), '30 calendar dates, including days without a play');
+    same([1800000, 0, 3600000], array_map(fn ($date) => $insights['activity'][$date], ['2026-11-12', '2026-11-11', '2026-11-14']), 'daily watch time is summed');
+    $snapshot = ['state' => 'ok', 'windows' => windows(0, 0, 0, 0, 0, 0), 'genres' => [], 'movies_watched' => 0,
+        'episodes_watched' => 0, 'shows' => [], 'recent' => [], 'insights' => $insights];
+    ok(str_contains(stats()->pageHtml($snapshot), '--ps-days:7'), 'shows seven dates by default');
+    $month = stats()->pageHtml($snapshot, activityDays: 30);
+    ok(str_contains($month, '--ps-days:30') && str_contains($month, 'View by date'), '30-day chart with a readable date table');
     same(0, stats()->insights([$play('2026-11-10 20:00:00', 5)], strtotime('2026-11-14 12:00:00'))['current_streak'], 'nothing since: no current streak');
     same(1, stats()->insights([$play('2026-11-13 20:00:00', 5)], strtotime('2026-11-14 12:00:00'))['current_streak'], 'yesterday still counts before today\'s first play');
 });

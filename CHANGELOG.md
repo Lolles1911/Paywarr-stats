@@ -3,6 +3,11 @@
 What changed in each version of Paywarr Stats. Each section is also the text
 of its release on GitHub (`.github/release-notes.sh` puts it there).
 
+## 1.14.0 (2026-12-01)
+
+- My stats shows daily viewing activity over 7 or 30 days, with exact
+  viewing times in a date table and recently watched titles near the top.
+
 ## 1.13.0 (2026-11-27)
 
 - **Wrapped as an image:** "Your year" in My stats has **Share your year** with

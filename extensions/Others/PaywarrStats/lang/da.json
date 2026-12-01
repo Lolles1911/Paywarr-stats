@@ -162,5 +162,12 @@
     "My top :count": "Min top :count",
     "Share your year:": "Del dit år:",
     "Story": "Story",
-    "Square": "Kvadrat"
+    "Square": "Kvadrat",
+    "Viewing activity": "Seeraktivitet",
+    "Daily watch time from your recent playback history.": "Daglig seertid fra din seneste afspilningshistorik.",
+    "Activity period": "Periode for seeraktivitet",
+    "No recorded watch time in this period.": "Der er ingen registreret seertid i perioden.",
+    "View by date": "Vis pr. dato",
+    "Date": "Dato",
+    "M j": "j/n"
 }
