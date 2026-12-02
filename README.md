@@ -35,6 +35,19 @@ Customers log in to Paymenter as usual, Discord included through
 [Paywarr](https://github.com/Lolles1911/Paywarr), and need no Tracearr or Silo
 admin account.
 
+## Playback diagnostics and overview cards
+
+On **Stats overview**, **Streaming now** shows the playback method and details
+reported by Tracearr or Silo. Tracearr can also report live buffering. When it
+reports transcode speed below real time during buffering, the card highlights
+that measurement. In **Viewing per customer**, a device estimate uses 60 days
+of plays and appears after at least five measured sessions on the same app
+and device.
+
+Use **Edit widgets** on the staff overview to drag its summary cards or move
+them with the arrow buttons. Card width and order are saved for the current
+staff account in the browser.
+
 ## What it needs
 
 | | |

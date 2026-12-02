@@ -591,6 +591,40 @@ test('overview: who streams right now, as the customers behind the users', funct
     ok(!in_array('http://evil.example.com/x', $overview['posters'], true), 'never an outside address');
 });
 
+test('overview: playback diagnostics use reported decisions, codecs and buffering signals', function () {
+    overviewFixture();
+    $streams = state()['streams'];
+    $streams[0]['video_decision'] = 'copy';
+    $streams[0]['audio_decision'] = 'directplay';
+    $streams[1] = array_replace($streams[1], [
+        'state' => 'buffering', 'is_transcode' => true, 'video_decision' => 'transcode',
+        'bitrate' => 6500, 'source_video_codec_display' => 'HEVC', 'stream_video_codec_display' => 'H.264',
+        'source_audio_codec_display' => 'AAC', 'stream_audio_codec_display' => 'AAC',
+        'transcode_info' => ['hwDecoding' => 'vaapi', 'hwEncoding' => 'qsv', 'speed' => 0.8, 'reasons' => ['<b>Incompatible codec</b>']],
+    ]);
+    $streams[] = array_replace($streams[0], ['media_title' => 'Other', 'show_title' => '', 'state' => 'buffering',
+        'video_decision' => null, 'audio_decision' => null]);
+    $silo = state()['silo'];
+    $silo['sessions'][1] = array_replace($silo['sessions'][1], [
+        'effective_play_method' => 'direct_stream', 'source_audio_codec' => 'opus', 'target_audio_codec' => 'ac3',
+        'stream_bitrate_kbps' => 3100, 'transcode_hw_accel' => 'qsv', 'adaptation_reasons' => ['audio_codec_unsupported'],
+    ]);
+    stub('/_test/set', ['streams' => $streams, 'silo' => $silo]);
+    $ext = overviewStats();
+    $overview = $ext->overview();
+    $active = array_column($overview['streams'], null, 'title');
+    same('remux', $active['The Show']['playback'], 'copy is Direct Stream');
+    same('direct', $active['Glass Harbor']['playback'], 'Silo reports direct playback');
+    same('stream', $active['Arrival Point']['playback'], 'Silo copied video with converted audio');
+    same('unknown', $active['Other']['playback'], 'absence of a decision does not imply Direct Play');
+    $html = $ext->adminHtml($overview);
+    foreach (['Buffering', 'HEVC → H.264', 'Audio AAC', '6.50 Mbps', 'Hardware decoding vaapi', 'Hardware encoding qsv',
+        'Direct Stream', 'opus → ac3', '3.10 Mbps', 'Hardware acceleration qsv', 'Audio codec unsupported',
+        '0.80×', 'Transcoding is slower than real-time playback.', 'The server reported buffering. The cause is unknown.', '&lt;b&gt;Incompatible codec&lt;/b&gt;'] as $label) {
+        ok(str_contains($html, $label), 'shows ' . $label);
+    }
+});
+
 test('overview: most watched titles, both sources together, with who watched them where, and plays per day per server', function () {
     overviewFixture();
     $overview = overviewStats()->overview();
@@ -646,6 +680,18 @@ test('overview: only staff, the page escapes what it prints, and Danish', functi
     ok(!str_contains($html, 'silo:') && !str_contains($html, 'images/proxy') && !str_contains($html, 'evil.example.com'), 'no addresses');
     ok(preg_match('~src="/stats/admin/poster/\d+\?v=[0-9a-f]{12}"~', $html) === 1, 'posters by number, with their fingerprint');
     ok(str_contains(inLocale('da', fn () => overviewStats()->adminHtml(overviewStats()->overview())), 'Ser lige nu'), 'Danish');
+});
+
+test('overview: summary cards have stable layout identities and keyboard controls', function () {
+    overviewFixture();
+    $ext = overviewStats();
+    $html = $ext->adminHtml($ext->overview(), '/posters/', 42);
+    ok(str_contains($html, 'data-stats-widgets="42"'), 'saved layout belongs to one staff account');
+    foreach (['live', 'plays', 'watch-time', 'viewers'] as $widget) {
+        same(1, substr_count($html, 'data-widget="' . $widget . '"'), 'stable ID for ' . $widget);
+    }
+    ok(str_contains($html, 'aria-label="Move Streaming now earlier"') && str_contains($html, 'aria-label="Width of Streaming now"'), 'controls have accessible labels');
+    ok(str_contains($html, 'localStorage.setItem'), 'the packaged script stores settings in the browser');
 });
 
 test('overview: one source down still shows the other, with the reason', function () {
@@ -878,6 +924,19 @@ test('customer card: when, what, apps and devices, latest plays', function () {
     same(['S01E02 · Two', 'S01E01 · One', null], array_column($card['recent'], 'episode'), 'latest first');
     same(['ole#1', 2], [$card['discord'], $card['requests']['used']], 'Discord and requests from Paymenter\'s side');
     same(null, $people->customer(99), 'no such customer');
+});
+
+test('device estimate uses measured playback for one customer and requires enough samples', function () {
+    $plays = [];
+    foreach ([true, true, true, false, false, null] as $i => $transcode) {
+        $plays[] = aPlay(1, 'Jellyfin', 'A Film', 40, $i + 1, ['app' => 'Infuse', 'device' => 'Apple TV', 'transcode' => $transcode]);
+    }
+    $plays[] = aPlay(2, 'Jellyfin', 'A Film', 40, 1, ['app' => 'Infuse', 'device' => 'Apple TV', 'transcode' => false]);
+    $people = new \Paymenter\Extensions\Others\PaywarrStats\PeopleStats($plays, [aCustomer(1, 'A'), aCustomer(2, 'B')], time());
+    $first = $people->customer(1)['apps'][0];
+    $second = $people->customer(2)['apps'][0];
+    same([5, 57], [$first['measured_plays'], $first['transcode_estimate']], 'uses the known measurements with smoothing');
+    same([1, null], [$second['measured_plays'], $second['transcode_estimate']], 'another customer does not borrow their measurements');
 });
 
 test('servers: viewers, busiest hours, apps, converted streams and most at once', function () {

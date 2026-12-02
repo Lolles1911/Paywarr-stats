@@ -23,7 +23,7 @@ use Throwable;
 #[ExtensionMeta(
     name: 'Paywarr Stats',
     description: 'Shows each customer their own watch statistics from Tracearr or Silo, on a page in the client area.',
-    version: '1.14.0',
+    version: '1.15.0',
     author: 'Paywarr',
     url: 'https://github.com/Lolles1911/Paywarr-stats',
 )]
@@ -199,7 +199,7 @@ class PaywarrStats extends Extension
         }
 
         return view('layouts.app', [
-            'slot' => new HtmlString($this->adminHtml($overview, rtrim(route('extensions.paywarr-stats.admin'), '/') . '/poster/')),
+            'slot' => new HtmlString($this->adminHtml($overview, rtrim(route('extensions.paywarr-stats.admin'), '/') . '/poster/', (int) Auth::id())),
             'title' => self::t('Stats overview'),
         ]);
     }
@@ -1061,7 +1061,7 @@ class PaywarrStats extends Extension
             if ($play['device'] !== '') {
                 $devices[$play['device']] = ($devices[$play['device']] ?? 0) + 1;
             }
-            if ($play['transcode'] !== null) {
+            if (($play['transcode'] ?? null) !== null) {
                 $known++;
                 $direct += $play['transcode'] ? 0 : 1;
             }
@@ -1328,8 +1328,43 @@ class PaywarrStats extends Extension
             . '</th></tr></thead><tbody>' . $table . '</tbody></table></details></section>';
     }
 
+    private function streamDiagnostics(array $stream, callable $escape): string
+    {
+        $details = [];
+        foreach (['video' => self::t('Video'), 'audio' => self::t('Audio')] as $kind => $label) {
+            if (!empty($stream['codecs'][$kind])) {
+                $details[] = $label . ' ' . $stream['codecs'][$kind];
+            }
+        }
+        if (!empty($stream['bitrate_kbps'])) {
+            $details[] = number_format($stream['bitrate_kbps'] / 1000, 2, self::t('.'), self::t(',')) . ' Mbps';
+        }
+        foreach (['hw_decode' => self::t('Hardware decoding'), 'hw_encode' => self::t('Hardware encoding'), 'hw_accel' => self::t('Hardware acceleration')] as $key => $label) {
+            if (!empty($stream[$key])) {
+                $details[] = $label . ' ' . $stream[$key];
+            }
+        }
+        $speed = $stream['speed'] ?? null;
+        if ($speed !== null) {
+            $details[] = self::t('Transcode speed') . ' ' . number_format($speed, 2, self::t('.'), self::t(',')) . '×';
+        }
+
+        $html = $details ? '<div class="ps-muted ps-tiny ps-gap">' . $escape(implode(' · ', $details)) . '</div>' : '';
+        if (!empty($stream['transcode_reasons'])) {
+            $html .= '<div class="ps-muted ps-tiny ps-gap">' . $escape(self::t('Transcode reasons') . ' · ' . implode(' · ', $stream['transcode_reasons'])) . '</div>';
+        }
+        if (!empty($stream['buffering'])) {
+            $hint = $speed !== null && $speed < 1
+                ? self::t('Transcoding is slower than real-time playback.')
+                : self::t('The server reported buffering. The cause is unknown.');
+            $html .= '<div class="ps-small ps-gap">' . $escape($hint) . '</div>';
+        }
+
+        return $html;
+    }
+
     /** The administrators' overview page body. */
-    public function adminHtml(?array $overview, string $posterBase = '/stats/admin/poster/'): string
+    public function adminHtml(?array $overview, string $posterBase = '/stats/admin/poster/', int $viewerId = 0): string
     {
         $e = fn ($value) => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
         $html = '<div id="paywarr-stats" class="container mt-14"><style>' . $this->css() . $this->adminCss() . '</style>'
@@ -1359,13 +1394,24 @@ class PaywarrStats extends Extension
         $business = $overview['business'] ?? null;
         $servers = $overview['servers'] ?? [];
         $section = fn (string $icon, string $title) => '<h2 class="ps-h">' . $this->icon($icon) . $e($title) . '</h2>';
-        $cardsRow = function (array $cards) use ($e): string {
-            $html = '<div class="ps-periods ps-four">';
-            foreach ($cards as [$label, $value, $note]) {
-                $html .= '<div class="ps-card"><div class="ps-label">' . $e($label) . '</div><div class="ps-value">' . $e($value) . '</div><div class="ps-muted ps-small">' . $e($note) . '</div></div>';
+        $cardsRow = function (array $cards, bool $editable = false) use ($e): string {
+            $html = $editable ? '' : '<div class="ps-periods ps-four">';
+            foreach ($cards as $key => [$label, $value, $note]) {
+                $attributes = $editable ? ' data-widget="' . $e($key) . '" data-widget-size="small"' : '';
+                $html .= '<div class="ps-card"' . $attributes . '><div class="ps-label">' . $e($label)
+                    . '</div><div class="ps-value">' . $e($value) . '</div><div class="ps-muted ps-small">' . $e($note) . '</div>';
+                if ($editable) {
+                    $html .= '<div class="ps-widget-controls" data-widget-controls hidden><span draggable="true" data-drag-widget aria-hidden="true">⋮⋮</span>'
+                        . '<button type="button" data-move-widget="earlier" aria-label="' . $e(self::t('Move :widget earlier', ['widget' => $label])) . '">↑</button>'
+                        . '<button type="button" data-move-widget="later" aria-label="' . $e(self::t('Move :widget later', ['widget' => $label])) . '">↓</button>'
+                        . '<select aria-label="' . $e(self::t('Width of :widget', ['widget' => $label])) . '">'
+                        . '<option value="small">' . $e(self::t('Small')) . '</option><option value="wide">' . $e(self::t('Wide')) . '</option>'
+                        . '<option value="full">' . $e(self::t('Full width')) . '</option></select></div>';
+                }
+                $html .= '</div>';
             }
 
-            return $html . '</div>';
+            return $html . ($editable ? '' : '</div>');
         };
         // One colour per server, the same in every chart and list.
         $palette = ['hsl(var(--color-primary))', 'hsl(190 80% 55%)', 'hsl(40 95% 60%)', 'hsl(145 60% 50%)', 'hsl(330 75% 65%)', 'hsl(260 60% 70%)'];
@@ -1375,17 +1421,21 @@ class PaywarrStats extends Extension
         }
         $colour = fn (string $name) => $colours[$name] ?? 'hsl(var(--color-base) / .5)';
 
+        $html .= '<div class="ps-widget-toolbar" hidden><button type="button" data-edit-widgets aria-pressed="false">'
+            . $e(self::t('Edit widgets')) . '</button><button type="button" data-reset-widgets hidden>'
+            . $e(self::t('Reset widget layout')) . '</button></div><div class="ps-periods ps-four" data-stats-widgets="' . $viewerId . '">';
+
         // Business
         if ($business !== null) {
             $revenue = $business['revenue'] ? implode(' + ', array_map(fn ($amount, $currency) => $this->money($amount, $currency), $business['revenue'], array_keys($business['revenue']))) : $this->money(0, '');
             $unpaid = $business['unpaid'];
             $trials = $business['trials'];
             $html .= $cardsRow([
-                [self::t('Monthly revenue'), $revenue, self::t('Active paid subscriptions, per month')],
-                [self::t('Paying customers'), (string) $business['paying'], ($business['growth']['new'] === 1 ? self::t('1 new subscription in 30 days') : self::t(':count new subscriptions in 30 days', ['count' => $business['growth']['new']]))],
-                [self::t('Trials running'), (string) $trials['running'], $trials['rate'] === null ? self::t('No trial has ended yet') : self::t(':rate% became paying (:converted of :total)', ['rate' => $trials['rate'], 'converted' => $trials['converted'], 'total' => $trials['converted'] + $trials['ended']])],
-                [self::t('Unpaid invoices'), (string) $unpaid['count'], $unpaid['count'] === 0 ? self::t('All paid') : implode(' + ', array_map(fn ($amount, $currency) => $this->money($amount, $currency), $unpaid['amounts'], array_keys($unpaid['amounts']))) . ($unpaid['overdue'] ? ' · ' . self::t(':count overdue', ['count' => $unpaid['overdue']]) : '')],
-            ]);
+                'revenue' => [self::t('Monthly revenue'), $revenue, self::t('Active paid subscriptions, per month')],
+                'paying' => [self::t('Paying customers'), (string) $business['paying'], ($business['growth']['new'] === 1 ? self::t('1 new subscription in 30 days') : self::t(':count new subscriptions in 30 days', ['count' => $business['growth']['new']]))],
+                'trials' => [self::t('Trials running'), (string) $trials['running'], $trials['rate'] === null ? self::t('No trial has ended yet') : self::t(':rate% became paying (:converted of :total)', ['rate' => $trials['rate'], 'converted' => $trials['converted'], 'total' => $trials['converted'] + $trials['ended']])],
+                'invoices' => [self::t('Unpaid invoices'), (string) $unpaid['count'], $unpaid['count'] === 0 ? self::t('All paid') : implode(' + ', array_map(fn ($amount, $currency) => $this->money($amount, $currency), $unpaid['amounts'], array_keys($unpaid['amounts']))) . ($unpaid['overdue'] ? ' · ' . self::t(':count overdue', ['count' => $unpaid['overdue']]) : '')],
+            ], true);
         }
 
         // Watching
@@ -1401,11 +1451,13 @@ class PaywarrStats extends Extension
         uksort($live, fn ($a, $b) => [$live[$b], $a] <=> [$live[$a], $b]); // most first, then by name
         $perServer = implode(', ', array_map(fn ($name, $n) => $n . ' ' . $name, array_keys($live), $live));
         $html .= $cardsRow([
-            [self::t('Streaming now'), (string) count($streams), implode(' · ', array_filter([$perServer, $converting ? self::t(':count converting', ['count' => $converting]) : ($streams ? self::t('all played directly') : '')]))],
-            [self::t('Plays'), number_format($plays, 0, self::t('.'), self::t(',')), self::t('Last 30 days, everyone')],
-            [self::t('Watch time'), $this->duration($watch), self::t('Last 30 days, everyone')],
-            [self::t('Customers watching'), $watching . ' / ' . $overview['paying'], self::t('of the active subscriptions, last 30 days')],
-        ]);
+            'live' => [self::t('Streaming now'), (string) count($streams), implode(' · ', array_filter([$perServer, $converting ? self::t(':count converting', ['count' => $converting]) : '']))],
+            'plays' => [self::t('Plays'), number_format($plays, 0, self::t('.'), self::t(',')), self::t('Last 30 days, everyone')],
+            'watch-time' => [self::t('Watch time'), $this->duration($watch), self::t('Last 30 days, everyone')],
+            'viewers' => [self::t('Customers watching'), $watching . ' / ' . $overview['paying'], self::t('of the active subscriptions, last 30 days')],
+        ], true);
+
+        $html .= '</div><script>' . file_get_contents(__DIR__ . '/resources/admin-widgets.js') . '</script>';
 
         // Subscriptions per server (Paymenter)
         if ($business !== null && $business['servers']) {
@@ -1491,13 +1543,22 @@ class PaywarrStats extends Extension
         } else {
             $html .= '<div class="ps-shows">';
             foreach ($streams as $stream) {
-                $method = $stream['transcode'] ? '<span class="ps-badge ps-badge-warn">' . $e(self::t('Converting')) . '</span>' : '<span class="ps-badge ps-badge-ok">' . $e(self::t('Direct')) . '</span>';
+                $method = match ($stream['playback'] ?? ($stream['transcode'] ? 'transcode' : 'unknown')) {
+                    'transcode' => '<span class="ps-badge ps-badge-warn">' . $e(self::t('Converting')) . '</span>',
+                    'remux' => '<span class="ps-badge">' . $e(self::t('Remux')) . '</span>',
+                    'stream' => '<span class="ps-badge">' . $e(self::t('Direct Stream')) . '</span>',
+                    'direct' => '<span class="ps-badge ps-badge-ok">' . $e(self::t('Direct Play')) . '</span>',
+                    default => '<span class="ps-badge">' . $e(self::t('Playback method unknown')) . '</span>',
+                };
+                $buffering = !empty($stream['buffering']);
                 $html .= '<div class="ps-card ps-show ps-stream">' . ($stream['server'] !== '' ? '<span class="ps-server">' . $this->icon('where-you-watch') . $e($stream['server']) . '</span>' : '')
                     . $poster($stream['poster'], $stream['title'], 'ps-thumb')
                     . '<div class="ps-grow">' . $customer($stream['customer'])
-                    . '<div class="ps-small ps-clip ps-gap">' . ($stream['paused'] ? '<span class="ps-badge">' . $e(self::t('Paused')) . '</span> ' : '▶ ') . $e($stream['title']) . '</div>'
+                    . '<div class="ps-small ps-clip ps-gap">' . ($buffering ? '<span class="ps-badge ps-badge-warn">' . $e(self::t('Buffering')) . '</span> '
+                        : ($stream['paused'] ? '<span class="ps-badge">' . $e(self::t('Paused')) . '</span> ' : '▶ ')) . $e($stream['title']) . '</div>'
                     . ($stream['sub'] !== '' ? '<div class="ps-muted ps-tiny ps-clip">' . $e($stream['sub']) . '</div>' : '')
                     . '<div class="ps-muted ps-tiny ps-clip">' . $method . ' ' . $e($stream['device']) . '</div>'
+                    . $this->streamDiagnostics($stream, $e)
                     . ($stream['progress'] !== null ? $bar($stream['progress'] / 100) : '') . '</div></div>';
             }
             $html .= '</div>';
@@ -1572,7 +1633,16 @@ class PaywarrStats extends Extension
 
     private function adminCss(): string
     {
-        return '#paywarr-stats .ps-four{grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5rem),1fr))}'
+        return '#paywarr-stats .ps-four{grid-template-columns:repeat(2,minmax(0,1fr))}'
+            . '#paywarr-stats .ps-four .ps-card{min-width:0;overflow-wrap:anywhere}'
+            . '#paywarr-stats .ps-four [data-widget-size="wide"],#paywarr-stats .ps-four [data-widget-size="full"]{grid-column:span 2}'
+            . '#paywarr-stats .ps-widget-toolbar,#paywarr-stats .ps-widget-controls{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap;margin-top:.7rem}'
+            . '#paywarr-stats [data-widget-controls][hidden],#paywarr-stats .ps-widget-toolbar[hidden],#paywarr-stats [data-reset-widgets][hidden]{display:none}'
+            . '#paywarr-stats .ps-widget-toolbar button,#paywarr-stats .ps-widget-controls button,#paywarr-stats .ps-widget-controls select{border:1px solid hsl(var(--color-neutral));border-radius:.5rem;padding:.3rem .55rem;font-size:.8rem;background:hsl(var(--color-background));color:inherit}'
+            . '#paywarr-stats .ps-widget-toolbar [aria-pressed="true"]{border-color:hsl(var(--color-primary))}'
+            . '#paywarr-stats [data-drag-widget]{cursor:grab;padding:.2rem}'
+            . '@media(max-width:350px){#paywarr-stats .ps-four{grid-template-columns:minmax(0,1fr)}#paywarr-stats .ps-four [data-widget]{grid-column:auto}}'
+            . '@media(min-width:950px){#paywarr-stats .ps-four{grid-template-columns:repeat(4,minmax(0,1fr))}#paywarr-stats .ps-four [data-widget-size="full"]{grid-column:span 4}}'
             . '#paywarr-stats .ps-warn{border-color:hsl(var(--color-primary));margin-bottom:1rem}'
             . '#paywarr-stats .ps-badge{display:inline-block;padding:.05rem .45rem;border-radius:9999px;font-size:.7rem;font-weight:600;border:1px solid currentColor}'
             . '#paywarr-stats .ps-badge-ok{color:hsl(142 60% 50%)}#paywarr-stats .ps-badge-warn{color:hsl(var(--color-primary))}'

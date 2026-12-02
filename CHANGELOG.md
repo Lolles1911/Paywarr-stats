@@ -3,6 +3,12 @@
 What changed in each version of Paywarr Stats. Each section is also the text
 of its release on GitHub (`.github/release-notes.sh` puts it there).
 
+## 1.15.0 (2026-12-02)
+
+- Personalize the staff overview by moving and resizing the summary cards. Layouts are saved per account in the browser.
+- Playback diagnostics for live streams show Direct Play, Direct Stream and transcoding, plus codecs, bitrate, hardware acceleration when reported by Tracearr or Silo. Tracearr also reports live buffering.
+- Customer device profiles estimate transcoding likelihood from 60 days of playback history once there are at least five measured plays.
+
 ## 1.14.0 (2026-12-01)
 
 - My stats shows daily viewing activity over 7 or 30 days, with exact

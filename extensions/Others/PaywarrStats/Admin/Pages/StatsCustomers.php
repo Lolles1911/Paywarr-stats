@@ -241,11 +241,13 @@ class StatsCustomers extends Page implements HasTable
                         'Time' => fn ($t) => self::duration($t['ms']),
                     ], 'Nothing watched in 60 days')),
                 ]),
-                Section::make('Apps and devices')->description('60 days, as Tracearr and Silo see them')->schema([
+                Section::make('Apps and devices')->description('Estimates use the last 60 days and require at least five plays with a known playback method.')->schema([
                     Html::make(self::list($c['apps'], [
                         'App' => fn ($a) => new HtmlString(e($a['app'] ?: 'Unknown') . ($a['device'] !== '' || $a['platform'] !== '' ? '<br><span style="opacity:.6;font-size:12px">' . e(trim($a['device'] . ($a['platform'] !== '' && $a['platform'] !== $a['device'] ? ' · ' . $a['platform'] : ''))) . '</span>' : '')),
                         'Plays' => fn ($a) => $a['plays'],
                         'Transcoded' => fn ($a) => $a['transcode_share'] === null ? '—' : $a['transcode_share'] . '%',
+                        'Transcoding estimate' => fn ($a) => ($a['transcode_estimate'] ?? null) === null
+                            ? '—' : $a['transcode_estimate'] . '% (' . $a['measured_plays'] . ' measured)',
                         'Last used' => fn ($a) => self::ago($a['last']),
                     ], 'No apps seen in 60 days')),
                 ]),

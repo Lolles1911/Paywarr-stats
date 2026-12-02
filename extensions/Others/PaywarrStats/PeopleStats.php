@@ -209,6 +209,11 @@ class PeopleStats
         }
         foreach ($apps as &$app) {
             $app['transcode_share'] = $app['known'] > 0 ? (int) round($app['transcoded'] / $app['known'] * 100) : null;
+            // One prior play of each kind keeps a small sample from predicting certainty.
+            $app['transcode_estimate'] = $app['known'] >= 5 && ($app['app'] !== '' || $app['device'] !== '')
+                ? (int) round(($app['transcoded'] + 1) / ($app['known'] + 2) * 100)
+                : null;
+            $app['measured_plays'] = $app['known'];
             unset($app['known'], $app['transcoded']);
         }
         unset($app);

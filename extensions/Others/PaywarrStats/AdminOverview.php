@@ -232,13 +232,28 @@ class AdminOverview
         $episode = (string) ($session['episode_name'] ?? '') ?: (string) ($session['media_title'] ?? '');
         $duration = (float) ($session['file_duration'] ?? 0);
 
+        $method = strtolower((string) ($session['effective_play_method'] ?? '')) ?: strtolower((string) ($session['video_decision'] ?? ''));
+        $playback = match ($method) {
+            'direct', 'direct_play', 'directplay' => 'direct',
+            'remux', 'copy' => 'remux',
+            'audio', 'direct_stream', 'directstream' => 'stream',
+            'transcode' => 'transcode',
+            default => 'unknown',
+        };
+
         return [
             'customer' => $this->who($customers['silo|' . ($session['user_id'] ?? '')] ?? null, (string) ($session['username'] ?? '')),
             'title' => $series !== '' ? $series : (string) ($session['media_title'] ?? ''),
             'sub' => $series !== '' ? (isset($session['season_number'], $session['episode_number']) ? sprintf('S%02dE%02d · ', $session['season_number'], $session['episode_number']) : '') . $episode : '',
             'server' => 'Silo',
             'device' => trim((string) ($session['client_label'] ?? '')) ?: trim((string) ($session['client_name'] ?? '')) ?: trim((string) ($session['device_platform'] ?? '')),
-            'transcode' => ($session['video_decision'] ?? '') === 'transcode' || ($session['effective_play_method'] ?? '') === 'transcode',
+            'transcode' => in_array($playback, ['transcode', 'stream'], true),
+            'playback' => $playback,
+            'bitrate_kbps' => is_int($session['stream_bitrate_kbps'] ?? null) && $session['stream_bitrate_kbps'] > 0 ? $session['stream_bitrate_kbps'] : null,
+            'codecs' => $this->streamCodecs($session, 'target'),
+            'hw_accel' => (string) ($session['transcode_hw_accel'] ?? ''),
+            'transcode_reasons' => array_map(fn (string $reason) => ucfirst(str_replace('_', ' ', $reason)),
+                array_values(array_filter((array) ($session['adaptation_reasons'] ?? []), 'is_string'))),
             'paused' => !empty($session['is_paused']),
             'progress' => $duration > 0 ? (int) round(100 * min(1, (float) ($session['position_seconds'] ?? 0) / $duration)) : null,
             'poster_path' => ($session['content_id'] ?? '') !== '' ? 'silo:' . $session['content_id'] : '',
@@ -253,17 +268,53 @@ class AdminOverview
         $duration = (float) ($stream['duration_ms'] ?? 0);
         $poster = (string) ($stream['poster_url'] ?? '');
 
-        return [
+        return $this->tracearrPlayback($stream) + [
             'customer' => $this->who($customers[$type . '|' . $name] ?? $customers['|' . $name] ?? null, (string) ($stream['username'] ?? '')),
             'title' => $show !== '' ? $show : (string) ($stream['media_title'] ?? '') . (!empty($stream['year']) ? ' (' . $stream['year'] . ')' : ''),
             'sub' => $show !== '' ? (isset($stream['season_number'], $stream['episode_number']) ? sprintf('S%02dE%02d · ', $stream['season_number'], $stream['episode_number']) : '') . ($stream['media_title'] ?? '') : '',
             'server' => (string) ($stream['server_name'] ?? ''),
             'device' => trim((string) ($stream['device'] ?? '')) ?: trim((string) ($stream['player'] ?? '')) ?: trim((string) ($stream['platform'] ?? '')),
-            'transcode' => !empty($stream['is_transcode']),
             'paused' => ($stream['state'] ?? '') === 'paused',
             'progress' => $duration > 0 ? (int) round(100 * min(1, (float) ($stream['progress_ms'] ?? 0) / $duration)) : null,
             'poster_path' => str_starts_with($poster, '/api/v1/images/proxy?') ? $poster : '',
         ];
+    }
+
+    private function tracearrPlayback(array $stream): array
+    {
+        $info = is_array($stream['transcode_info'] ?? null) ? $stream['transcode_info'] : [];
+        $decisions = [$stream['video_decision'] ?? null, $stream['audio_decision'] ?? null, $info['containerDecision'] ?? null];
+        $method = match (true) {
+            in_array('transcode', $decisions, true), ($stream['is_transcode'] ?? false) === true => 'transcode',
+            in_array('copy', $decisions, true) => 'remux',
+            $decisions[0] === 'directplay' => 'direct',
+            default => 'unknown',
+        };
+        return [
+            'transcode' => $method === 'transcode',
+            'playback' => $method,
+            'buffering' => ($stream['state'] ?? '') === 'buffering',
+            'bitrate_kbps' => is_int($stream['bitrate'] ?? null) && $stream['bitrate'] > 0 ? $stream['bitrate'] : null,
+            'codecs' => $this->streamCodecs($stream, 'stream'),
+            'hw_decode' => (string) ($info['hwDecoding'] ?? ''),
+            'hw_encode' => (string) ($info['hwEncoding'] ?? ''),
+            'speed' => is_numeric($info['speed'] ?? null) && (float) $info['speed'] > 0 ? (float) $info['speed'] : null,
+            'transcode_reasons' => array_values(array_filter((array) ($info['reasons'] ?? []), fn ($reason) => is_string($reason) && trim($reason) !== '')),
+        ];
+    }
+
+    private function streamCodecs(array $stream, string $outputPrefix): array
+    {
+        $codecs = [];
+        foreach (['video', 'audio'] as $kind) {
+            $source = (string) ($stream["source_{$kind}_codec_display"] ?? $stream["source_{$kind}_codec"] ?? '');
+            $output = (string) ($stream["{$outputPrefix}_{$kind}_codec_display"] ?? $stream["{$outputPrefix}_{$kind}_codec"] ?? '');
+            if ($source !== '' || $output !== '') {
+                $codecs[$kind] = $source !== '' && $output !== '' && strcasecmp($source, $output) !== 0 ? $source . ' → ' . $output : ($output ?: $source);
+            }
+        }
+
+        return $codecs;
     }
 
     /** The customer behind a media server user, or the bare username for one Paywarr doesn't know. */
