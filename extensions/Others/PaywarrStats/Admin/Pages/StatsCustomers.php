@@ -252,7 +252,7 @@ class StatsCustomers extends Page implements HasTable
                     ], 'No apps seen in 60 days')),
                 ]),
             ]),
-            Section::make('Latest plays')->collapsible()->schema([
+            Section::make('Latest plays')->schema([
                 Html::make(self::list($c['recent'], [
                     'Title' => fn ($p) => new HtmlString(e($p['title']) . ($p['episode'] ? '<br><span style="opacity:.6;font-size:12px">' . e($p['episode']) . '</span>' : '')),
                     'Where' => fn ($p) => trim($p['server'] . ' · ' . ($p['app'] ?: '?'), ' ·'),
