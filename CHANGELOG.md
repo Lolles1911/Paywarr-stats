@@ -3,6 +3,11 @@
 What changed in each version of Paywarr Stats. Each section is also the text
 of its release on GitHub (`.github/release-notes.sh` puts it there).
 
+## 1.15.1 (2026-12-04)
+
+- Nothing folded away in admin: **Latest plays** on a customer and **Watching
+  more** on Trends are always open, as in Paywarr.
+
 ## 1.15.0 (2026-12-02)
 
 - Personalize the staff overview by moving and resizing the summary cards. Layouts are saved per account in the browser.

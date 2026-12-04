@@ -85,7 +85,7 @@ class StatsTrends extends Page
                     Html::make(self::bars(array_column($t['months'], 'cancelled'), $monthLabels, 'cancelled')),
                 ]),
             ]),
-            Section::make('Watching more')->description('An hour or more in the last 30 days, and at least twice as much as before')->collapsible()->schema([
+            Section::make('Watching more')->description('An hour or more in the last 30 days, and at least twice as much as before')->schema([
                 Html::make(self::list($t['more'], [
                     'Customer' => $link,
                     'Before' => fn ($r) => self::duration($r['ms_before']),
