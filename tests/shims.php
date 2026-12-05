@@ -121,6 +121,28 @@ namespace {
         return $default;
     }
 
+    /** abort(): Laravel's stops the request with that status; here an exception says which. */
+    class Aborted extends \RuntimeException
+    {
+    }
+
+    function abort($code, $message = '')
+    {
+        throw new Aborted('abort ' . $code, (int) $code);
+    }
+
+    /** route(): a path from the route's name. */
+    function route($name, $parameters = [])
+    {
+        return '/' . str_replace('.', '/', (string) $name);
+    }
+
+    /** view(): the name and data, as a page would get them. */
+    function view($name = null, array $data = [])
+    {
+        return ['view' => $name] + $data;
+    }
+
     function app($abstract = null)
     {
         return \Illuminate\Foundation\FakeApplication::$instance ??= new \Illuminate\Foundation\FakeApplication;
