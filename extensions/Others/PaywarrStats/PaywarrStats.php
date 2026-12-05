@@ -23,7 +23,7 @@ use Throwable;
 #[ExtensionMeta(
     name: 'Paywarr Stats',
     description: 'Shows each customer their own watch statistics from Tracearr or Silo, on a page in the client area.',
-    version: '1.25.1',
+    version: '1.26.0',
     author: 'Paywarr',
     url: 'https://github.com/Lolles1911/Paywarr-stats',
 )]
@@ -31,6 +31,7 @@ class PaywarrStats extends Extension
 {
     use Concerns\People;
     use Concerns\Wrapped;
+    use Concerns\AccountCheck;
 
     /** Numbers are kept this long per customer, so page views do not hit Tracearr. */
     private const CACHE_SECONDS = 600;

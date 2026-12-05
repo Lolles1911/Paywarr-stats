@@ -38,7 +38,13 @@ button at the top of them opens everyone's plays in the client area.
   when they watch (per hour and weekday), most watched titles, apps and devices
   (with how often the server had to transcode), the latest plays, money
   (invoices), requests, Discord and tickets. "Manage in Paywarr" opens the
-  same customer under Paywarr → Customers.
+  same customer under Paywarr → Customers. "Check account" checks, step by
+  step and asked afresh, what My stats needs for this customer: the settings,
+  the media server users Paywarr noted on their subscriptions, whether
+  Tracearr (or Tautulli) and Silo know them, and what the page shows. It
+  names the problem where one is (for example a user not found in Tracearr,
+  or a source that can't be reached), never shows an API key, and makes the
+  customer's next visit to My stats ask afresh.
 - **Viewing per server:** a tab per media server, last 30 days: viewers (and how
   many are customers), plays, watch time, the most streams at the same time,
   share transcoded, busiest hours and weekdays, who watches most, most watched

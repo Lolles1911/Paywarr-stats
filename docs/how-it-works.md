@@ -102,7 +102,9 @@ Tracearr are not read then (Silo directly still is).
 **Check one customer**, step by step: the settings, the media server users
 Paywarr noted on their subscriptions, what Tracearr and Silo know about them,
 and what the page will show. It only reads, and makes the customer's next visit
-ask afresh:
+ask afresh. In the admin pages: Paywarr Stats → Viewing per customer → the
+customer → "Check account". Or on the server (the same check; it exits with 1
+when a step found a problem):
 
 ```bash
 su -s /bin/bash www-data -c "php /opt/paywarr-stats/tools/stats-check.php /opt/paymenter customer@example.com"
