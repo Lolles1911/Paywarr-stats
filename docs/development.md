@@ -4,6 +4,7 @@
 
 ```bash
 tests/run.sh                  # requires php 8.3+, python3, curl
+tests/install_test.sh         # install.sh against a pretend Paymenter folder
 tests/integration/run.sh      # requires Docker, Node and Playwright with Chromium
 ```
 
