@@ -81,8 +81,9 @@ You need Tracearr, Silo or both, depending on what your customers use.
 4. **Set it up:** open it, fill in **Tracearr URL (internal)** (e.g.
    `http://192.168.1.10:3000`) and **Tracearr API key**, and/or **Silo URL
    (internal)** (Silo's own port, e.g. `http://192.168.1.10:8090`) and **Silo
-   API key**. Turn on **Enabled** and save. Tracearr already set on the Wizarr
-   server in Paywarr (1.26 or newer)? Then it can stay empty here.
+   API key**. Turn on **Enabled** and save. Tracearr set in Paywarr, or a Silo
+   server in Paywarr? Then those fields can stay empty here: Paywarr's are used
+   (Silo: from 1.17.1).
 
 **My stats** then appears in the client area menu and in the top bar, next to
 Home and Shop, for customers with a Paywarr subscription.
