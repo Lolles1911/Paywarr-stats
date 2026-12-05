@@ -37,6 +37,10 @@ Where the numbers come from, and what to do when they don't show.
   be loaded right now", and the reason is in Paymenter's log.
 - **History:** Tracearr can import plays from before it was installed (e.g.
   from Jellyfin's Playback Reporting plugin or Tautulli); they show up here too.
+- **On the dashboard** (Paywarr 2.20 and later): a "Your last 30 days" card
+  with hours, plays, days in a row and the latest show, from the same numbers
+  as My stats (so nothing extra is asked of Tracearr, Silo or Tautulli). It is
+  loaded after the page, and hidden for a customer without plays.
 - **Languages:** English, and Danish when Paymenter is set to Danish. Add a
   language by copying `extensions/Others/PaywarrStats/lang/da.json`.
 

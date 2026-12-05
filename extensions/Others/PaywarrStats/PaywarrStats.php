@@ -23,7 +23,7 @@ use Throwable;
 #[ExtensionMeta(
     name: 'Paywarr Stats',
     description: 'Shows each customer their own watch statistics from Tracearr or Silo, on a page in the client area.',
-    version: '1.16.0',
+    version: '1.17.0',
     author: 'Paywarr',
     url: 'https://github.com/Lolles1911/Paywarr-stats',
 )]
@@ -180,6 +180,8 @@ class PaywarrStats extends Extension
             'priority' => 11,
             'condition' => Auth::check() && $this->hasSubscription(Auth::user()),
         ]);
+        // A card on Paywarr's dashboard: the customer's month in numbers (Wrapped in December and January).
+        Event::listen('paywarr.dashboard.cards', fn () => $this->dashboardCard());
         Event::listen('navigation.dashboard', fn () => [
             'name' => self::t('Stats overview'),
             'route' => 'extensions.paywarr-stats.admin',
@@ -187,6 +189,48 @@ class PaywarrStats extends Extension
             'priority' => 26,
             'condition' => self::isAdmin(Auth::user()),
         ]);
+    }
+
+    /** Paywarr's dashboard: the last 30 days, the streak, the latest show and Wrapped. Nothing without plays. */
+    public function dashboardCard(): array
+    {
+        $user = Auth::user();
+        if (!$user || !$this->hasSubscription($user)) {
+            return [];
+        }
+        try {
+            $stats = $this->statsForUser($user);
+        } catch (Throwable $e) {
+            return [];
+        }
+
+        return ($html = $this->dashboardCardHtml($stats, route('extensions.paywarr-stats'), self::wrappedYear() !== null && !in_array((string) ($this->config('wrapped') ?? '1'), ['0', 'off', 'false'], true))) !== ''
+            ? ['view' => new HtmlString($html)] : [];
+    }
+
+    public function dashboardCardHtml(array $stats, string $url, bool $wrapped): string
+    {
+        $month = $stats['windows']['last_30'] ?? null;
+        if (($stats['state'] ?? '') !== 'ok' || !$month || (int) $month['plays'] < 1) {
+            return '';
+        }
+        $e = fn ($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+        $tile = fn (string $value, string $label) => '<div style="flex:1 1 5rem"><div style="font-size:1.5rem;font-weight:800;line-height:1.1">' . $e($value) . '</div><div style="opacity:.7;font-size:.85rem">' . $e($label) . '</div></div>';
+        $streak = (int) ($stats['insights']['current_streak'] ?? 0);
+        $body = '<div style="display:flex;gap:1rem;flex-wrap:wrap">'
+            . $tile((string) round(((int) $month['watch_time_ms']) / 3600000), self::t('hours'))
+            . $tile((string) (int) $month['plays'], self::t('plays'))
+            . ($streak > 1 ? $tile('🔥 ' . $streak, self::t('days in a row')) : '') . '</div>';
+        if (($show = $stats['shows'][0]['title'] ?? '') !== '') {
+            $body .= '<p style="opacity:.8;margin-top:.6rem">' . $e(self::t('Latest show: :title', ['title' => $show])) . '</p>';
+        }
+        $buttons = '<div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.2rem">'
+            . ($wrapped ? '<a href="' . $e($url) . '" class="bg-primary text-white font-semibold rounded-lg px-4 py-2">🎁 ' . $e(self::t('Your year, wrapped')) . '</a>' : '')
+            . '<a href="' . $e($url) . '" class="border border-neutral font-semibold rounded-lg px-4 py-2">' . $e(self::t('My stats')) . '</a></div>';
+
+        return '<section class="bg-background-secondary wh-card pw-dash-card" style="border-radius:1.1rem;padding:1.2rem 1.3rem;display:flex;flex-direction:column;gap:.6rem">'
+            . '<h2 style="font-size:1.05rem;font-weight:700;display:flex;gap:.5rem;align-items:center;margin:0"><span aria-hidden="true">📊</span>' . $e(self::t('Your last 30 days')) . '</h2>'
+            . '<div style="flex:1">' . $body . '</div>' . $buttons . '</section>';
     }
 
     /** Paymenter staff who may see customers' subscriptions see the overview. */
