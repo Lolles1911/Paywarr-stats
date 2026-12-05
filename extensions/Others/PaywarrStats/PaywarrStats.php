@@ -23,7 +23,7 @@ use Throwable;
 #[ExtensionMeta(
     name: 'Paywarr Stats',
     description: 'Shows each customer their own watch statistics from Tracearr or Silo, on a page in the client area.',
-    version: '1.19.1',
+    version: '1.20.0',
     author: 'Paywarr',
     url: 'https://github.com/Lolles1911/Paywarr-stats',
 )]
@@ -810,15 +810,24 @@ class PaywarrStats extends Extension
                 if ($key !== 'wizarr_users' && !str_starts_with((string) $key, 'wizarr_users:')) {
                     continue;
                 }
-                // The media server's name Paywarr recorded for this subscription ("wizarr_server:<server>").
-                $server = trim((string) ($properties['wizarr_server' . substr((string) $key, strlen('wizarr_users'))] ?? ''));
+                // The media server's name Paywarr recorded for this subscription ("wizarr_server:<server>"),
+                // and (Paywarr 2.24+) the server's own ID of each user ("wizarr_user_ids:<server>": "localId:id,...").
+                $suffix = substr((string) $key, strlen('wizarr_users'));
+                $server = trim((string) ($properties['wizarr_server' . $suffix] ?? ''));
+                $remotes = [];
+                foreach (array_filter(explode(',', (string) ($properties['wizarr_user_ids' . $suffix] ?? ''))) as $pair) {
+                    [$local, $remote] = array_pad(explode(':', $pair, 2), 2, '');
+                    $remotes[$local] = rawurldecode($remote);
+                }
                 foreach (array_filter(explode(',', (string) $value)) as $entry) {
                     [$id, $username, $type] = array_pad(explode(':', $entry, 3), 3, '');
                     $username = rawurldecode($username);
                     $type = strtolower(rawurldecode($type));
                     if ($username !== '') {
                         // The ID is Paywarr's own for the user (Silo: Silo's account ID); Tracearr matches by name and server.
-                        $accounts[$type . '|' . strtolower($server) . '|' . strtolower($username)] = ['type' => $type, 'username' => $username, 'id' => $id, 'server' => $server];
+                        $same = $type . '|' . strtolower($server) . '|' . strtolower($username);
+                        $accounts[$same] = ['type' => $type, 'username' => $username, 'id' => $id, 'server' => $server,
+                            'remote' => ($remotes[$id] ?? '') !== '' ? $remotes[$id] : ($accounts[$same]['remote'] ?? '')];
                     }
                 }
             }
@@ -831,12 +840,23 @@ class PaywarrStats extends Extension
     public int $ambiguousAccounts = 0;
 
     /**
-     * The Tracearr identities behind these accounts: same server type and
-     * username (any type for records without one), accounts not removed.
-     * A Silo account matches on Silo's account ID when Tracearr has it. When
-     * Tracearr has that name on more servers than the customer has accounts
-     * with it, only the servers Paywarr named count; if that doesn't settle
-     * it, the account is left out rather than showing someone else's plays.
+     * Identities that hold accounts of someone else too (Tracearr linked
+     * them): identity => the customer's own server_user_ids there. Their
+     * numbers are read from those accounts' plays only. Set by matchIdentities().
+     *
+     * @var array<string, array<string, true>>
+     */
+    public array $sharedIdentities = [];
+
+    /**
+     * The Tracearr identities behind these accounts. The media server's own
+     * user ID first (Paywarr 2.24 keeps it; Silo's is its account ID): it
+     * matches Tracearr's external_user_id whatever the names. Else the same
+     * server type and username (any type for records without one), accounts
+     * not removed; when Tracearr has that name on more servers than the
+     * customer has accounts with it, only the servers Paywarr named count,
+     * and if that doesn't settle it the account is left out rather than
+     * showing someone else's plays.
      *
      * @param  ?callable(): array<string, string>  $serverNames  Tracearr server_id => name, asked only when needed
      * @return string[]
@@ -846,25 +866,31 @@ class PaywarrStats extends Extension
         $groups = [];
         foreach ($accounts as $mine) {
             $key = $mine['type'] . '|' . strtolower($mine['username']);
-            $groups[$key] ??= ['type' => $mine['type'], 'username' => $mine['username'], 'mine' => [], 'servers' => [], 'ids' => [], 'found' => []];
+            $groups[$key] ??= ['type' => $mine['type'], 'username' => $mine['username'], 'mine' => [], 'servers' => [], 'remotes' => [], 'found' => []];
             $groups[$key]['mine'][strtolower($mine['server'] ?? '') . '#' . ($mine['id'] ?? '')] = true;
             if (($mine['server'] ?? '') !== '') {
                 $groups[$key]['servers'][strtolower($mine['server'])] = true;
             }
-            if (($mine['id'] ?? '') !== '') {
-                $groups[$key]['ids'][(string) $mine['id']] = true;
+            $remote = self::sameId((string) ($mine['remote'] ?? '') !== '' ? (string) $mine['remote'] : ($mine['type'] === 'silo' ? (string) ($mine['id'] ?? '') : ''));
+            if ($remote !== '') {
+                $groups[$key]['remotes'][$remote] = true;
             }
         }
+        $active = []; // identity => its accounts not removed: server_user_id => true
         foreach ($identities as $identity) {
             foreach ($identity['accounts'] ?? [] as $account) {
                 if (!empty($account['removed_at'])) {
                     continue;
                 }
+                $active[(string) $identity['id']][(string) ($account['server_user_id'] ?? '')] = true;
                 foreach ($groups as $key => $group) {
                     $sameType = $group['type'] === '' || $group['type'] === strtolower((string) ($account['server_type'] ?? ''));
-                    if ($sameType && strcasecmp((string) ($account['username'] ?? ''), $group['username']) === 0) {
+                    $external = self::sameId((string) ($account['external_user_id'] ?? ''));
+                    $sameId = $external !== '' && isset($group['remotes'][$external]);
+                    if ($sameType && ($sameId || strcasecmp((string) ($account['username'] ?? ''), $group['username']) === 0)) {
                         $groups[$key]['found'][] = ['identity' => (string) $identity['id'], 'server' => (string) ($account['server_id'] ?? ''),
-                            'external' => (string) ($account['external_user_id'] ?? '')];
+                            'external' => $external, 'account' => (string) ($account['server_user_id'] ?? ''),
+                            'name' => strcasecmp((string) ($account['username'] ?? ''), $group['username']) === 0];
                     }
                 }
             }
@@ -872,36 +898,52 @@ class PaywarrStats extends Extension
 
         $names = null;
         $this->ambiguousAccounts = 0;
-        $ids = [];
+        $mineIn = []; // identity => the customer's server_user_ids
         foreach ($groups as $group) {
             $found = $group['found'];
-            if ($group['type'] === 'silo' && $group['ids']) {
-                $exact = array_values(array_filter($found, fn ($f) => isset($group['ids'][$f['external']])));
-                $found = $exact ?: $found;
-            }
-            if (count(array_unique(array_column($found, 'server'))) > count($group['mine'])) {
-                try {
-                    $names ??= $serverNames !== null ? $serverNames() : [];
-                } catch (Throwable $e) {
-                    $names = [];
-                }
-                $named = array_values(array_filter($found, fn ($f) => isset($group['servers'][strtolower((string) ($names[$f['server']] ?? ''))])));
-                if (!$named || count(array_unique(array_column($named, 'server'))) > count($group['mine'])) {
-                    $this->ambiguousAccounts++;
+            // Every account has its own ID, and Tracearr knows it: that is all. Else
+            // (older records, an ID Tracearr writes otherwise) the names, as before.
+            $exact = array_values(array_filter($found, fn ($f) => isset($group['remotes'][$f['external']])));
+            if ($exact && ($group['type'] === 'silo' || count($group['remotes']) >= count($group['mine']))) {
+                $found = $exact;
+            } else {
+                $found = array_values(array_filter($found, fn ($f) => $f['name']));
+                if (count(array_unique(array_column($found, 'server'))) > count($group['mine'])) {
+                    try {
+                        $names ??= $serverNames !== null ? $serverNames() : [];
+                    } catch (Throwable $e) {
+                        $names = [];
+                    }
+                    $named = array_values(array_filter($found, fn ($f) => isset($group['servers'][strtolower((string) ($names[$f['server']] ?? ''))])));
+                    if (!$named || count(array_unique(array_column($named, 'server'))) > count($group['mine'])) {
+                        $this->ambiguousAccounts++;
 
-                    continue;
+                        continue;
+                    }
+                    $found = $named;
                 }
-                $found = $named;
             }
             foreach ($found as $f) {
-                $ids[$f['identity']] = true;
+                $mineIn[$f['identity']][$f['account']] = true;
             }
         }
         if ($this->ambiguousAccounts > 0) {
             Log::info('Paywarr Stats: ' . $this->ambiguousAccounts . ' media account(s) have the same name on more servers in Tracearr than the customer has; left out. Name the servers in Tracearr as in Paywarr to match them.');
         }
+        $this->sharedIdentities = [];
+        foreach ($mineIn as $identity => $own) {
+            if (array_diff_key($active[$identity] ?? [], $own)) {
+                $this->sharedIdentities[$identity] = $own;
+            }
+        }
 
-        return array_keys($ids);
+        return array_map('strval', array_keys($mineIn));
+    }
+
+    /** A media server user ID as compared: lower case, without dashes (Jellyfin writes GUIDs both ways). */
+    private static function sameId(string $id): string
+    {
+        return str_replace('-', '', strtolower(trim($id)));
     }
 
     /** Tracearr's servers: server_id => name. */
@@ -1028,6 +1070,8 @@ class PaywarrStats extends Extension
             'recent' => $recent,
             'insights' => $this->insights($plays),
             'posters' => $posters,
+            // Some numbers from the latest plays only (an identity Tracearr shares with someone else).
+            'from_plays' => count(array_filter($parts, fn ($part) => !empty($part['from_plays']))) > 0,
             // Silo keeps a year of totals: "all time" is the last 12 months when only Silo answered.
             'all_time' => count(array_filter($parts, fn ($part) => !empty($part['year_only']))) === count($parts) ? 'year' : 'all',
         ];
@@ -1041,6 +1085,11 @@ class PaywarrStats extends Extension
             $part['windows'][$key] = ['plays' => 0, 'watch_time_ms' => 0];
         }
         foreach ($ids as $id) {
+            if (isset($this->sharedIdentities[$id])) {
+                $this->sharedIdentityPart($part, $id);
+
+                continue;
+            }
             $stats = $this->client()->userStats($id);
             foreach ($part['windows'] as $key => $sum) {
                 $part['windows'][$key]['plays'] += (int) ($stats['windows'][$key]['plays'] ?? 0);
@@ -1071,6 +1120,64 @@ class PaywarrStats extends Extension
         }
 
         return $part;
+    }
+
+    /**
+     * The plays of an identity that are the customer's: all of them, or for
+     * an identity Tracearr shares with someone else only those of the
+     * customer's own accounts there (a play without its account is left out).
+     */
+    private function ownPlays(string $id, array $plays): array
+    {
+        if (!isset($this->sharedIdentities[$id])) {
+            return $plays;
+        }
+
+        return array_values(array_filter($plays, fn ($play) => isset($this->sharedIdentities[$id][(string) ($play['user']['server_user_id'] ?? '')])));
+    }
+
+    /**
+     * Adds an identity Tracearr shares with someone else: its totals,
+     * genres and watched lists are everyone's, so the customer's numbers
+     * come from their own accounts' latest plays instead (and say so).
+     */
+    private function sharedIdentityPart(array &$part, string $id): void
+    {
+        $part['from_plays'] = true;
+        $now = time();
+        $seen = [];
+        foreach ($this->ownPlays($id, $this->client()->userHistory($id, 1000)) as $raw) {
+            $play = $this->play($raw);
+            $part['plays'][] = $play;
+            $started = strtotime($play['started_at']) ?: 0;
+            foreach (['last_7' => 7, 'last_30' => 30, 'all_time' => null] as $key => $days) {
+                if ($days === null || $started >= $now - $days * 86400) {
+                    $part['windows'][$key]['plays']++;
+                    $part['windows'][$key]['watch_time_ms'] += $play['watched_ms'];
+                }
+            }
+            foreach ((array) ($raw['genres'] ?? []) as $genre) {
+                if (is_string($genre) && $genre !== '') {
+                    $part['genres'][$genre] = ($part['genres'][$genre] ?? 0) + 1;
+                }
+            }
+            $done = !empty($raw['watched']) || ($play['percent'] ?? 0) >= 90;
+            if ($play['show'] !== '') {
+                $show = strtolower($play['show']);
+                $part['shows'][$show] ??= ['title' => $play['show'], 'plays' => 0, 'watched' => 0, 'episodes' => null, 'last' => ''];
+                $part['shows'][$show]['plays']++;
+                $part['shows'][$show]['last'] = max($part['shows'][$show]['last'], substr($play['started_at'], 0, 10));
+                $episode = $show . '|' . $play['season'] . '|' . $play['episode'] . '|' . strtolower($play['title']);
+                if ($done && !isset($seen[$episode])) {
+                    $seen[$episode] = true;
+                    $part['shows'][$show]['watched']++;
+                }
+            } elseif ($play['type'] === 'movie' && $done && !isset($seen['movie|' . strtolower($play['title'])])) {
+                $seen['movie|' . strtolower($play['title'])] = true;
+                $part['movies']++;
+            }
+        }
+        $part['shows'] = array_values($part['shows']);
     }
 
     /**
@@ -1327,7 +1434,9 @@ class PaywarrStats extends Extension
             . '<div class="ps-hero-main"><div class="ps-label">' . $e(($stats['all_time'] ?? 'all') === 'year' ? self::t('Last 12 months') : self::t('All time')) . '</div>'
             . '<div class="ps-big">' . $e($this->duration($all['watch_time_ms'])) . '</div>'
             . ($all['watch_time_ms'] >= 86400000 ? '<div class="ps-muted">' . $e(self::t('That is :count days of watching', ['count' => number_format($all['watch_time_ms'] / 86400000, 1, self::t('.'), '')])) . '</div>' : '')
-            . '<div class="ps-chips">' . implode('', array_map(fn ($c) => '<span class="ps-chip">' . $e($c) . '</span>', $chips)) . '</div></div>';
+            . '<div class="ps-chips">' . implode('', array_map(fn ($c) => '<span class="ps-chip">' . $e($c) . '</span>', $chips)) . '</div>'
+            . (!empty($stats['from_plays']) ? '<div class="ps-muted ps-tiny">' . $e(self::t('Some of these numbers are counted from your latest plays only.')) . '</div>' : '')
+            . '</div>';
         if ($last) {
             $lastTitle = $last['show'] !== '' ? $last['show'] : $last['title'] . ($last['year'] ? ' (' . $last['year'] . ')' : '');
             $lastSub = $last['show'] !== '' ? ($last['season'] !== null && $last['episode'] !== null ? sprintf('S%02dE%02d', $last['season'], $last['episode']) . ' · ' : '') . $last['title'] : '';

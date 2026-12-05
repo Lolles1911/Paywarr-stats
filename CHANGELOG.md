@@ -3,6 +3,19 @@
 What changed in each version of Paywarr Stats. Each section is also the text
 of its release on GitHub (`.github/release-notes.sh` puts it there).
 
+## 1.20.0 (2026-12-05)
+
+- **Customers are found by their media server ID.** With Paywarr 2.24, which
+  keeps each user's own ID on the media server, a customer's account in
+  Tracearr (or Tautulli) is matched by that ID first: a renamed user, or a
+  server named differently in Tracearr and Paywarr, no longer matters. The
+  admin pages tie each play to its customer the same way. Without the ID,
+  matching is by name and server as in 1.19.1.
+- **One Tracearr identity for two people.** When Tracearr has linked the
+  customer's account with someone else's, My stats and Wrapped count only the
+  plays of the customer's own accounts, and the page says the numbers come
+  from the latest plays.
+
 ## 1.19.1 (2026-12-05)
 
 - **The same username on two servers is no longer mixed up.** If two people

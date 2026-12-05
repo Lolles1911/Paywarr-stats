@@ -52,7 +52,7 @@ trait Wrapped
             $others = $viaTracearr ? $accounts : array_values(array_filter($accounts, fn ($account) => $account['type'] !== 'silo'));
             if ($others && $this->watchConfigured()) {
                 foreach ($this->matchIdentities($others, $this->client()->users(), $this->tracearrServerNames(...)) as $id) {
-                    foreach ($this->client()->userHistory($id, 3000) as $play) {
+                    foreach ($this->ownPlays($id, $this->client()->userHistory($id, 3000)) as $play) {
                         $plays[] = $this->peopleTracearrPlay($play, []);
                     }
                 }

@@ -39,7 +39,8 @@ class TautulliClient implements PlaySource
             if ($id === '' || (string) ($user['username'] ?? '') === '') {
                 continue;
             }
-            $users[] = ['id' => $id, 'accounts' => [['server_id' => self::SERVER_ID, 'server_type' => 'plex', 'username' => (string) $user['username'],
+            // Tautulli's user_id is the Plex account ID: the ID Paywarr keeps for a Plex user.
+            $users[] = ['id' => $id, 'accounts' => [['server_id' => self::SERVER_ID, 'server_type' => 'plex', 'server_user_id' => $id, 'external_user_id' => $id, 'username' => (string) $user['username'],
                 'removed_at' => isset($user['is_active']) && !(int) $user['is_active'] ? 'removed' : null]]];
         }
 
@@ -214,7 +215,7 @@ class TautulliClient implements PlaySource
             'server_type' => 'plex',
             'server_id' => self::SERVER_ID,
             'server_name' => $this->serverName(),
-            'user' => ['username' => (string) ($p['user'] ?? '')],
+            'user' => ['username' => (string) ($p['user'] ?? ''), 'server_user_id' => (string) ($p['user_id'] ?? '')],
             'media_type' => $type,
             'media_title' => (string) ($p['title'] ?? ''),
             'show_title' => $episode ? (string) ($p['grandparent_title'] ?? '') : '',
