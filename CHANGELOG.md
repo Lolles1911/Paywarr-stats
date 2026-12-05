@@ -3,6 +3,15 @@
 What changed in each version of Paywarr Stats. Each section is also the text
 of its release on GitHub (`.github/release-notes.sh` puts it there).
 
+## 1.25.1 (2026-12-05)
+
+- **A safer `install.sh`.** The new version is copied into a folder beside the
+  installed one, checked (every file there, each PHP file parses), and only
+  then put in its place. The version it replaces is kept as
+  `extensions/Others/.PaywarrStats.previous` (Paymenter doesn't list folders
+  starting with a dot); to go back, swap the two folders. If anything fails on
+  the way, the installed version stays, or is put back.
+
 ## 1.25.0 (2026-12-05)
 
 - **Shows and movies by ID, not by name.** My stats, the admin pages' top

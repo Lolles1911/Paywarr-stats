@@ -23,10 +23,14 @@ jobs:
       - name: Scenarios (extension against the Tracearr stub)
         run: bash tests/run.sh
 
+      - name: install.sh (update, keeps the version before, puts it back on failure)
+        run: bash tests/install_test.sh
+
       - name: Scripts parse
         run: |
           bash -n install.sh
           bash -n tests/run.sh
+          bash -n tests/install_test.sh
           bash -n tests/integration/run.sh
           node --check tests/integration/access.cjs
           # Every PHP file, in all folders; fails if any doesn't parse.

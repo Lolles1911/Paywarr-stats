@@ -94,6 +94,9 @@ Home and Shop, for customers with a Paywarr subscription.
 cd /opt/paywarr-stats && git pull && bash install.sh /opt/paymenter
 ```
 
+The version before is kept in `extensions/Others/.PaywarrStats.previous`; if
+anything fails during the update, the installed version stays in place.
+
 What changed in each version is on the
 [Releases](https://github.com/Lolles1911/Paywarr-stats/releases) page.
 
