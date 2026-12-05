@@ -3,6 +3,17 @@
 What changed in each version of Paywarr Stats. Each section is also the text
 of its release on GitHub (`.github/release-notes.sh` puts it there).
 
+## 1.24.0 (2026-12-05)
+
+- **My stats says which days the patterns are from.** "When you watch" and
+  the line at the bottom name the period the latest plays cover ("Patterns are
+  based on your latest 200 plays, Mar 3 – Dec 5, 2026."), and from when the
+  streaks count.
+- **Longer streaks with Tautulli:** the streaks use Tautulli's daily totals of
+  the last year, not only the latest plays. An older Tautulli without them, and
+  Tracearr and Silo (which have no daily totals per user), use the latest plays
+  as before.
+
 ## 1.23.0 (2026-12-05)
 
 - **Silo's plays are no longer cut at 1,000 per account** on the admin pages:

@@ -87,6 +87,33 @@ class TautulliClient implements PlaySource
         return $this->plays(['user_id' => $id], 0, $max);
     }
 
+    /** get_plays_by_date for one user: a date per day and a series per library type (and "Total"). */
+    public function dailyPlays(string $id, int $days): ?array
+    {
+        try {
+            $graph = $this->call('get_plays_by_date', ['time_range' => (string) $days, 'user_id' => $id, 'y_axis' => 'plays']);
+        } catch (TracearrException $e) {
+            return null; // an older Tautulli, or none to give: the streaks use the latest plays
+        }
+        $dates = $graph['categories'] ?? null;
+        if (!is_array($dates)) {
+            return null;
+        }
+        $daily = array_fill_keys(array_map('strval', $dates), 0);
+        foreach ($graph['series'] ?? [] as $series) {
+            if (!is_array($series) || ($series['name'] ?? '') === 'Total' || !is_array($series['data'] ?? null)) {
+                continue;
+            }
+            foreach (array_values($series['data']) as $i => $plays) {
+                if (isset($dates[$i])) {
+                    $daily[(string) $dates[$i]] += (int) $plays;
+                }
+            }
+        }
+
+        return $daily;
+    }
+
     /** From the identity's plays (up to 5000): each title once. */
     public function watchedMedia(string $id, string $type): array
     {

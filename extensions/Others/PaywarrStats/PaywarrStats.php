@@ -23,7 +23,7 @@ use Throwable;
 #[ExtensionMeta(
     name: 'Paywarr Stats',
     description: 'Shows each customer their own watch statistics from Tracearr or Silo, on a page in the client area.',
-    version: '1.23.0',
+    version: '1.24.0',
     author: 'Paywarr',
     url: 'https://github.com/Lolles1911/Paywarr-stats',
 )]
@@ -40,6 +40,9 @@ class PaywarrStats extends Extension
 
     /** "Nothing watched yet" and "no access yet" are kept this long, and numbers with a source missing. */
     private const EMPTY_CACHE_SECONDS = 60;
+
+    /** Days of daily totals the streaks look at, where the source has them. */
+    private const STREAK_DAYS = 365;
 
     /** Each source's last answer per customer is kept this long, to show while that source is down. */
     private const LAST_KEPT_SECONDS = 30 * 86400;
@@ -1037,7 +1040,11 @@ class PaywarrStats extends Extension
         $plays = [];
         $shows = [];
         $movies = 0;
+        $daily = null;
         foreach ($parts as $part) {
+            foreach ($part['daily'] ?? [] as $date => $count) {
+                $daily[$date] = ($daily[$date] ?? 0) + $count;
+            }
             foreach ($windows as $key => $sum) {
                 $windows[$key]['plays'] += $part['windows'][$key]['plays'];
                 $windows[$key]['watch_time_ms'] += $part['windows'][$key]['watch_time_ms'];
@@ -1113,7 +1120,7 @@ class PaywarrStats extends Extension
             'episodes_watched' => $episodes,
             'shows' => $shows,
             'recent' => $recent,
-            'insights' => $this->insights($plays),
+            'insights' => $this->insights($plays, null, $daily),
             'posters' => $posters,
             // Some numbers from the latest plays only (an identity Tracearr shares with someone else).
             'from_plays' => count(array_filter($parts, fn ($part) => !empty($part['from_plays']))) > 0,
@@ -1128,15 +1135,25 @@ class PaywarrStats extends Extension
     /** One customer's numbers from Tracearr, for the identities found there. */
     private function tracearrPart(array $ids): array
     {
-        $part = ['windows' => [], 'genres' => [], 'plays' => [], 'shows' => [], 'movies' => 0];
+        $part = ['windows' => [], 'genres' => [], 'plays' => [], 'shows' => [], 'movies' => 0, 'daily' => []];
         foreach (['last_7', 'last_30', 'all_time'] as $key) {
             $part['windows'][$key] = ['plays' => 0, 'watch_time_ms' => 0];
         }
         foreach ($ids as $id) {
             if (isset($this->sharedIdentities[$id])) {
                 $this->sharedIdentityPart($part, $id);
+                $part['daily'] = null; // its daily totals would be someone else's too
 
                 continue;
+            }
+            // Daily totals for the streaks, where the source has them (Tautulli): a year, not only the latest plays.
+            $daily = $part['daily'] === null ? null : $this->client()->dailyPlays($id, self::STREAK_DAYS);
+            if ($daily === null) {
+                $part['daily'] = null;
+            } else {
+                foreach ($daily as $date => $plays) {
+                    $part['daily'][$date] = ($part['daily'][$date] ?? 0) + $plays;
+                }
             }
             $stats = $this->client()->userStats($id);
             foreach ($part['windows'] as $key => $sum) {
@@ -1353,7 +1370,7 @@ class PaywarrStats extends Extension
      * Patterns in the latest plays: watch time per weekday and time of day
      * (in the shop's time zone), devices, direct play share and streaks.
      */
-    public function insights(array $plays, ?int $today = null): array
+    public function insights(array $plays, ?int $today = null, ?array $daily = null): array
     {
         $weekdays = array_fill(1, 7, 0);
         $dayparts = ['night' => 0, 'morning' => 0, 'afternoon' => 0, 'evening' => 0];
@@ -1385,8 +1402,20 @@ class PaywarrStats extends Extension
             $watchTimeByDay[$date] = ($watchTimeByDay[$date] ?? 0) + $milliseconds;
         }
         arsort($devices);
+        // The days the plays above cover.
+        $playDays = array_keys($days);
+        sort($playDays);
 
-        // Streaks over calendar days with at least one play.
+        // Streaks over calendar days with at least one play; with daily totals (Tautulli) over all of those days.
+        $streakFrom = $playDays[0] ?? null;
+        if ($daily) {
+            foreach ($daily as $date => $count) {
+                if ($count > 0) {
+                    $days[$date] = true;
+                }
+            }
+            $streakFrom = min(array_merge(array_keys($daily), $playDays));
+        }
         $dates = array_keys($days);
         sort($dates);
         $longest = 0;
@@ -1431,6 +1460,10 @@ class PaywarrStats extends Extension
             'longest_streak' => $longest,
             'current_streak' => $current,
             'sample' => count($plays),
+            // The days behind them: the patterns from the plays above, the streaks from the plays or daily totals.
+            'from' => $playDays[0] ?? null,
+            'to' => $playDays ? end($playDays) : null,
+            'streak_from' => $streakFrom,
         ];
     }
 
@@ -1546,7 +1579,9 @@ class PaywarrStats extends Extension
         if (array_sum($insights['weekdays']) > 0) {
             $max = max($insights['weekdays']);
             $names = [1 => self::t('Monday'), 2 => self::t('Tuesday'), 3 => self::t('Wednesday'), 4 => self::t('Thursday'), 5 => self::t('Friday'), 6 => self::t('Saturday'), 7 => self::t('Sunday')];
-            $html .= '<section class="ps-card"><h2>' . $this->icon('when-you-watch') . $e(self::t('When you watch')) . '</h2><div class="ps-week">';
+            $html .= '<section class="ps-card"><h2>' . $this->icon('when-you-watch') . $e(self::t('When you watch')) . '</h2>'
+                . (!empty($insights['from']) ? '<p class="ps-muted ps-tiny">' . $e($this->rangeText($insights['from'], $insights['to'])) . '</p>' : '')
+                . '<div class="ps-week">';
             foreach ($insights['weekdays'] as $day => $minutes) {
                 $html .= '<div class="ps-col" title="' . $e($this->duration($minutes * 60000)) . '"><span class="ps-colbar"><span style="height:' . max(3, (int) round(100 * $minutes / $max)) . '%"></span></span><span class="ps-tiny">' . $e(mb_substr($names[$day], 0, 3)) . '</span></div>';
             }
@@ -1606,10 +1641,32 @@ class PaywarrStats extends Extension
         }
 
         if ($insights['sample'] > 0) {
-            $html .= '<p class="ps-muted ps-tiny ps-foot">' . $e($insights['sample'] === 1 ? self::t('Patterns are based on your latest play.') : self::t('Patterns are based on your latest :count plays.', ['count' => $insights['sample']])) . '</p>';
+            $foot = $insights['sample'] === 1 ? self::t('Patterns are based on your latest play.') : self::t('Patterns are based on your latest :count plays.', ['count' => $insights['sample']]);
+            if (!empty($insights['from'])) {
+                $foot = $insights['sample'] === 1
+                    ? self::t('Patterns are based on your latest play, :range.', ['range' => $this->rangeText($insights['from'], $insights['to'])])
+                    : self::t('Patterns are based on your latest :count plays, :range.', ['count' => $insights['sample'], 'range' => $this->rangeText($insights['from'], $insights['to'])]);
+            }
+            if (!empty($insights['streak_from']) && ($insights['longest_streak'] > 1 || $insights['current_streak'] > 0)) {
+                $foot .= ' ' . self::t('Streaks count the days you watched since :date.', ['date' => date(self::t('M j, Y'), (int) strtotime($insights['streak_from']))]);
+            }
+            $html .= '<p class="ps-muted ps-tiny ps-foot">' . $e($foot) . '</p>';
         }
 
         return $html . '</div>';
+    }
+
+    /** "Mar 3 – Dec 5, 2026", or one date when both are the same day. */
+    private function rangeText(string $from, ?string $to): string
+    {
+        $to ??= $from;
+        $format = self::t('M j, Y');
+        if ($from === $to) {
+            return date($format, (int) strtotime($from));
+        }
+
+        return (substr($from, 0, 4) === substr($to, 0, 4) ? date(self::t('M j'), (int) strtotime($from)) : date($format, (int) strtotime($from)))
+            . ' – ' . date($format, (int) strtotime($to));
     }
 
     /** Daily activity uses the same timestamp and history coverage as the viewing patterns. */

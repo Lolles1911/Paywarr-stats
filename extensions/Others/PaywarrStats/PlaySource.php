@@ -27,6 +27,12 @@ interface PlaySource
     /** One identity's latest plays, newest first. */
     public function userHistory(string $id, int $max = 200): array;
 
+    /**
+     * Plays per day (Y-m-d => count) of one identity over the last $days days,
+     * from the source's own daily totals; null when it has none.
+     */
+    public function dailyPlays(string $id, int $days): ?array;
+
     /** Movies or shows one identity watched: title, plays, episodes_watched, episode_count, last_watched_day, watched_state. */
     public function watchedMedia(string $id, string $type): array;
 

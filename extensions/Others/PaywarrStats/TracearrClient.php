@@ -99,6 +99,12 @@ class TracearrClient implements PlaySource
         return $plays;
     }
 
+    /** Tracearr's public API has no daily totals per user (only the viewer's own page has). */
+    public function dailyPlays(string $id, int $days): ?array
+    {
+        return null;
+    }
+
     /**
      * Every movie or show this identity has watched (fully or partly), with
      * plays and, for shows, episodes watched out of episodes in the library.
