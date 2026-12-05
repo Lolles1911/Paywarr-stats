@@ -23,7 +23,7 @@ use Throwable;
 #[ExtensionMeta(
     name: 'Paywarr Stats',
     description: 'Shows each customer their own watch statistics from Tracearr or Silo, on a page in the client area.',
-    version: '1.21.0',
+    version: '1.22.0',
     author: 'Paywarr',
     url: 'https://github.com/Lolles1911/Paywarr-stats',
 )]
@@ -38,8 +38,11 @@ class PaywarrStats extends Extension
     /** The administrators' overview is kept this long. */
     private const ADMIN_CACHE_SECONDS = 60;
 
-    /** "Nothing watched yet" and "no access yet" are kept this long. */
+    /** "Nothing watched yet" and "no access yet" are kept this long, and numbers with a source missing. */
     private const EMPTY_CACHE_SECONDS = 60;
+
+    /** Each source's last answer per customer is kept this long, to show while that source is down. */
+    private const LAST_KEPT_SECONDS = 30 * 86400;
 
     private ?PlaySource $client = null;
 
@@ -798,8 +801,8 @@ class PaywarrStats extends Extension
 
             return $this->statsFor($this->mediaAccounts($lists));
         })();
-        // "Nothing yet" is asked again sooner, so a first play shows up soon.
-        Cache::put($key, $stats, ($stats['state'] ?? '') === 'ok' ? self::CACHE_SECONDS : self::EMPTY_CACHE_SECONDS);
+        // "Nothing yet" is asked again sooner, so a first play shows up soon; and a source that was down.
+        Cache::put($key, $stats, ($stats['state'] ?? '') === 'ok' && empty($stats['missing']) ? self::CACHE_SECONDS : self::EMPTY_CACHE_SECONDS);
 
         return $stats;
     }
@@ -980,21 +983,53 @@ class PaywarrStats extends Extension
         $viaTracearr = $this->tracearrHasSilo();
         $silo = $viaTracearr ? [] : array_values(array_filter($accounts, fn ($account) => $account['type'] === 'silo'));
         $others = $viaTracearr ? $accounts : array_values(array_filter($accounts, fn ($account) => $account['type'] !== 'silo'));
+        // Each source on its own: one that is down shows its last answer (or nothing), the others as they are.
         $parts = [];
-        if ($others && $this->watchConfigured()) {
-            $ids = $this->matchIdentities($others, $this->client()->users(), $this->tracearrServerNames(...));
-            if ($ids) {
-                $parts[] = $this->tracearrPart($ids);
+        $missing = [];
+        $failure = null;
+        $read = function (string $source, callable $fetch) use (&$parts, &$missing, &$failure, $accounts): void {
+            $key = 'paywarr-stats:last:' . strtolower($source) . ':' . sha1((string) json_encode($accounts));
+            try {
+                $part = $fetch();
+            } catch (Throwable $e) {
+                $failure ??= $e;
+                $last = Cache::get($key);
+                if (is_array($last) && is_array($last['part'] ?? null)) {
+                    $parts[] = $last['part'];
+                }
+                $missing[] = ['source' => $source, 'at' => is_array($last) && is_array($last['part'] ?? null) ? (int) $last['at'] : null];
+
+                return;
             }
-        }
-        if ($silo && $this->siloDirect()) {
-            $part = $this->siloPart(array_values(array_filter(array_column($silo, 'id'), 'ctype_digit')));
-            if ($part['plays'] || $part['windows']['all_time']['plays'] > 0) {
+            Cache::put($key, ['part' => $part, 'at' => time()], self::LAST_KEPT_SECONDS);
+            if ($part !== null) {
                 $parts[] = $part;
             }
+        };
+        if ($others && $this->watchConfigured()) {
+            $read($this->watchName(), function () use ($others): ?array {
+                $ids = $this->matchIdentities($others, $this->client()->users(), $this->tracearrServerNames(...));
+
+                return $ids ? $this->tracearrPart($ids) : null;
+            });
+        }
+        if ($silo && $this->siloDirect()) {
+            $read('Silo', function () use ($silo): ?array {
+                $part = $this->siloPart(array_values(array_filter(array_column($silo, 'id'), 'ctype_digit')));
+
+                return $part['plays'] || $part['windows']['all_time']['plays'] > 0 ? $part : null;
+            });
         }
         if (!$parts) {
+            // Nothing to show: a source that is down is said so (the page: "can't be loaded right now").
+            if ($failure !== null) {
+                throw $failure;
+            }
+
             return ['state' => 'no_data'];
+        }
+        if ($failure !== null) {
+            Log::warning('Paywarr Stats: ' . implode(', ', array_column($missing, 'source')) . ' could not be read for a customer; the page shows the rest: ' . $failure->getMessage());
         }
 
         $windows = ['last_7' => ['plays' => 0, 'watch_time_ms' => 0], 'last_30' => ['plays' => 0, 'watch_time_ms' => 0], 'all_time' => ['plays' => 0, 'watch_time_ms' => 0]];
@@ -1084,6 +1119,9 @@ class PaywarrStats extends Extension
             'from_plays' => count(array_filter($parts, fn ($part) => !empty($part['from_plays']))) > 0,
             // Silo keeps a year of totals: "all time" is the last 12 months when only Silo answered.
             'all_time' => count(array_filter($parts, fn ($part) => !empty($part['year_only']))) === count($parts) ? 'year' : 'all',
+            // Sources that could not be read now: ['source' => 'Tracearr', 'at' => when its numbers are from, or null].
+            'missing' => $missing,
+            'at' => time(),
         ];
     }
 
@@ -1414,6 +1452,11 @@ class PaywarrStats extends Extension
             };
 
             return $html . '<p class="ps-card ps-note">' . $e($message) . '</p>' . ($year !== null && $year['plays'] > 0 ? $this->wrappedHtml($year) : '') . '</div>';
+        }
+        foreach ($stats['missing'] ?? [] as $gone) {
+            $html .= '<p class="ps-card ps-note">' . $e($gone['at'] !== null
+                ? self::t(':source can\'t be reached right now. Its numbers are from :time.', ['source' => $gone['source'], 'time' => date(self::t('M j, Y'), (int) $gone['at']) . ' ' . date('H:i', (int) $gone['at'])])
+                : self::t(':source can\'t be reached right now, so its numbers are missing here.', ['source' => $gone['source']])) . '</p>';
         }
         if ($year !== null) {
             $html .= $this->wrappedHtml($year); // first, so "Your year, wrapped" lands on it
@@ -2066,6 +2109,12 @@ class PaywarrStats extends Extension
         }
 
         return $this->configured('tracearr') ? 'tracearr' : null;
+    }
+
+    /** "Tracearr" or "Tautulli": where plays are read, as the pages name it. */
+    private function watchName(): string
+    {
+        return $this->watchKind() === 'tautulli' ? 'Tautulli' : 'Tracearr';
     }
 
     /** Whether plays can be read (Tracearr or Tautulli). */

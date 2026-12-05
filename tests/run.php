@@ -531,6 +531,59 @@ test('silo: a customer on Silo and Jellyfin gets both added up', function () {
     ok(in_array('Pilot', array_column($stats['recent'], 'title'), true) && in_array('Arrival Point', array_column($stats['recent'], 'title'), true), 'plays from both');
 });
 
+test('outage: a source that is down shows its last numbers and says from when, the others as they are', function () {
+    tracearrWithCustomers();
+    siloWithCustomers();
+    $accounts = [['type' => 'jellyfin', 'username' => 'mette', 'id' => '1'], ['type' => 'silo', 'username' => 'mette', 'id' => '7']];
+    $before = siloStats()->statsFor($accounts);
+    same([], $before['missing'], 'both answered: nothing missing');
+    $kept = array_values(array_filter(\Illuminate\Support\Facades\Cache::$ttl, fn ($ttl, $key) => str_starts_with($key, 'paywarr-stats:last:'), ARRAY_FILTER_USE_BOTH));
+    same([30 * 86400, 30 * 86400], $kept, 'each source\'s answer kept 30 days');
+
+    $down = siloStats(['tracearr_url' => 'http://127.0.0.1:1'])->statsFor($accounts);
+    same('ok', $down['state'], 'still a page');
+    same(['Tracearr'], array_column($down['missing'], 'source'), 'Tracearr is the one missing');
+    ok(abs($down['missing'][0]['at'] - time()) < 60, 'with when its numbers are from');
+    same($before['windows'], $down['windows'], 'Tracearr\'s last numbers and Silo\'s new ones');
+    $html = siloStats()->pageHtml($down);
+    ok(str_contains($html, 'Tracearr can&#039;t be reached right now. Its numbers are from ' . date('M j, Y')), 'the page says so: ' . substr(strip_tags($html), 0, 300));
+    ok(str_contains(implode(' ', \Illuminate\Support\Facades\Log::$warnings), 'Tracearr could not be read for a customer'), 'and the log');
+
+    // Never read before: Silo's numbers alone, Tracearr said missing.
+    \Illuminate\Support\Facades\Cache::$store = [];
+    $first = siloStats(['tracearr_url' => 'http://127.0.0.1:1'])->statsFor($accounts);
+    same([['source' => 'Tracearr', 'at' => null]], $first['missing'], 'no earlier numbers');
+    same(siloStats()->statsFor([$accounts[1]])['windows'], $first['windows'], 'Silo\'s numbers only');
+    ok(str_contains(siloStats()->pageHtml($first), 'Tracearr can&#039;t be reached right now, so its numbers are missing here.'), 'the page says what is missing');
+    ok(!str_contains(siloStats()->pageHtml($before), 'reached right now'), 'no note when all answered');
+
+    // Silo down, Tracearr up: the same the other way round.
+    \Illuminate\Support\Facades\Cache::$store = [];
+    siloStats()->statsFor($accounts);
+    same(['Silo'], array_column(siloStats(['silo_url' => 'http://127.0.0.1:1'])->statsFor($accounts)['missing'], 'source'), 'Silo missing');
+
+    // Only one source and it is down, never read before: the plain error, as before.
+    \Illuminate\Support\Facades\Cache::$store = [];
+    try {
+        siloStats(['tracearr_url' => 'http://127.0.0.1:1'])->statsFor([$accounts[0]]);
+        $message = null;
+    } catch (TracearrException $e) {
+        $message = $e->getMessage();
+    }
+    ok(str_contains((string) $message, 'Could not reach Tracearr'), 'nothing to show: ' . $message);
+});
+
+test('outage: numbers with a source missing are kept 1 minute, so the page recovers soon', function () {
+    tracearrWithCustomers();
+    $subscription = fn (int $user, array $properties) => (object) ['user_id' => $user, 'status' => 'active', 'product' => (object) ['server' => (object) ['extension' => 'Wizarr']], 'properties' => new \App\Models\PropertyList($properties)];
+    \App\Models\Service::$rows = [$subscription(1, ['wizarr_users:1' => '1:mette:jellyfin'])];
+    $forUser = fn (PaywarrStats $stats) => (new ReflectionMethod(PaywarrStats::class, 'statsForUser'))->invoke($stats, (object) ['id' => 1]);
+    $forUser(stats());
+    \Illuminate\Support\Facades\Cache::forget('paywarr-stats:v4:1');
+    $down = $forUser(stats(['tracearr_url' => 'http://127.0.0.1:1']));
+    same(['ok', ['Tracearr'], 60], [$down['state'], array_column($down['missing'], 'source'), \Illuminate\Support\Facades\Cache::$ttl['paywarr-stats:v4:1']], 'kept 1 minute');
+});
+
 test('silo: without Silo set up, a Silo customer sees "nothing yet", not an error', function () {
     siloWithCustomers();
     same(['state' => 'no_data'], stats()->statsFor([['type' => 'silo', 'username' => 'mette', 'id' => '7']]), 'no Silo address');
@@ -1141,6 +1194,21 @@ test('admin data: Tracearr down is said, Silo\'s still counted', function () {
     $data = siloStats(['tracearr_url' => 'http://127.0.0.1:1'])->gatherPeople(\App\Models\Service::$rows, time());
     ok(str_contains($data['errors'][0] ?? '', 'Tracearr'), 'Tracearr named: ' . json_encode($data['errors']));
     same(5, count($data['plays']), 'Silo\'s plays still there');
+});
+
+test('admin data: a source that is down keeps its plays from the last time it answered, and says from when', function () {
+    overviewFixture();
+    $all = siloStats()->gatherPeople(\App\Models\Service::$rows, time());
+    $count = fn (array $data, string $type) => count(array_filter($data['plays'], fn ($p) => ($p['server_type'] === 'silo') === ($type === 'silo')));
+    ok($count($all, 'tracearr') > 0, 'Tracearr\'s plays read');
+    $down = siloStats(['tracearr_url' => 'http://127.0.0.1:1'])->gatherPeople(\App\Models\Service::$rows, time());
+    same([$count($all, 'tracearr'), $count($all, 'silo')], [$count($down, 'tracearr'), $count($down, 'silo')], 'Tracearr\'s last plays and Silo\'s new ones');
+    ok(str_contains($down['errors'][0] ?? '', 'Its plays are from ' . date('M j, ')), 'from when: ' . json_encode($down['errors']));
+    $siloDown = siloStats(['silo_url' => 'http://127.0.0.1:1'])->gatherPeople(\App\Models\Service::$rows, time());
+    same($count($all, 'silo'), $count($siloDown, 'silo'), 'Silo the same way');
+    // Older than the period: left out.
+    $later = siloStats(['tracearr_url' => 'http://127.0.0.1:1'])->gatherPeople(\App\Models\Service::$rows, time() + 61 * 86400);
+    same(0, $count($later, 'tracearr'), 'plays older than 60 days are not shown again');
 });
 
 /* ---------- year in review ---------- */

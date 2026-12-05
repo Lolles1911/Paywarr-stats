@@ -51,8 +51,17 @@ Where the numbers come from, and what to do when they don't show.
   customer's latest 200 plays per media server user, in Paymenter's time zone.
 - **A show on two servers** (Jellyfin and Emby) is shown once, with the
   progress of the server where the customer got furthest.
-- **Tracearr down or a wrong key:** the customer sees "Your statistics can't
-  be loaded right now", and the reason is in Paymenter's log.
+- **A source down (Tracearr, Tautulli or Silo) or a wrong key:** each source is
+  read on its own. The others are shown as usual, and the one that is down with
+  its numbers from the last time it answered (kept 30 days), with a line saying
+  "Tracearr can't be reached right now. Its numbers are from Dec 4, 2026 14:05."
+  (or that its numbers are missing, when it never answered). Such a page is
+  kept for a minute only, so it is whole again soon after. With nothing to
+  show at all, the customer sees "Your statistics can't be loaded right now".
+  The reason is in Paymenter's log.
+- **On the admin pages** the same: a source that is down keeps its plays from
+  the last time it answered (kept 7 days, within the 60 days shown), and the
+  line under the heading says which source and from when.
 - **History:** Tracearr can import plays from before it was installed (e.g.
   from Jellyfin's Playback Reporting plugin or Tautulli); they show up here too.
 - **On the dashboard** (Paywarr 2.20 and later): a "Your last 30 days" card

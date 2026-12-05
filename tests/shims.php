@@ -227,6 +227,13 @@ namespace Illuminate\Support\Facades {
 
             return true;
         }
+
+        public static function forget($key): bool
+        {
+            unset(self::$store[$key], self::$ttl[$key]);
+
+            return true;
+        }
     }
 
     class Event
