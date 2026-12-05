@@ -21,6 +21,16 @@ Where the numbers come from, and what to do when they don't show.
   customer's own account ID, and drops any play that belongs to someone else.
   Nobody sees anyone else's numbers, and neither is asked about another
   customer.
+- **The media server's own user ID first.** Paywarr 2.24 and later keep each
+  user's ID on the media server (Jellyfin's and Emby's user ID, the Plex
+  account, the Silo account). When Tracearr has the same ID for an account, that
+  account is the customer's, whatever its name or the server's name. Accounts
+  without one (older subscriptions until Paywarr has filled them in, or an ID
+  Tracearr writes another way) are matched by name as below.
+- **One identity, two people.** If Tracearr has linked the customer's account
+  with someone else's into one identity, the customer's numbers come only from
+  the plays of their own accounts there (the latest 1,000), and the page says so;
+  the identity's totals and genres, which are both people's, are not used.
 - **The same username on two servers.** When Tracearr has the username on
   more servers than the customer has, the server's name decides: Paywarr's
   name for it must be the server's name in Tracearr. If it isn't, that account

@@ -65,7 +65,7 @@ trait People
                 foreach ($history as $play) {
                     $serversOf[strtolower((string) ($play['server_type'] ?? '')) . '|' . strtolower((string) ($play['user']['username'] ?? ''))][strtolower((string) ($play['server_name'] ?? ''))] = true;
                 }
-                $hints = ['servers_of' => array_map('count', $serversOf), 'servers' => $this->peopleServerNames()];
+                $hints = ['servers_of' => array_map('count', $serversOf), 'servers' => $this->peopleServerNames(), 'externals' => $this->peopleExternalIds()];
                 foreach ($history as $play) {
                     $plays[] = $this->peopleTracearrPlay($play, $owners, $hints);
                 }
@@ -119,9 +119,15 @@ trait People
                 if ($key !== 'wizarr_users' && !str_starts_with((string) $key, 'wizarr_users:')) {
                     continue;
                 }
-                foreach ($this->mediaAccounts([[$key => $value, 'wizarr_server' . substr((string) $key, strlen('wizarr_users')) => $props['wizarr_server' . substr((string) $key, strlen('wizarr_users'))] ?? '']]) as $account) {
+                $suffix = substr((string) $key, strlen('wizarr_users'));
+                $one = [$key => $value, 'wizarr_server' . $suffix => $props['wizarr_server' . $suffix] ?? '', 'wizarr_user_ids' . $suffix => $props['wizarr_user_ids' . $suffix] ?? ''];
+                foreach ($this->mediaAccounts([$one]) as $account) {
                     $server = $account['server'];
                     $owner = ['who' => $who, 'server' => $server !== '' ? $server : ($account['type'] === 'silo' ? 'Silo' : '')];
+                    // The media server's own ID (Tracearr's external_user_id) decides first, whatever the names.
+                    if ($account['remote'] !== '' && (!isset($owners['id|' . self::sameId($account['remote'])]) || $active)) {
+                        $owners['id|' . self::sameId($account['remote'])] = $owner;
+                    }
                     if ($account['type'] === 'silo') {
                         if (!isset($owners['silo|' . $account['id']]) || $active) {
                             $owners['silo|' . $account['id']] = $owner;
@@ -159,7 +165,7 @@ trait People
     {
         $type = strtolower((string) ($play['server_type'] ?? ''));
         $username = (string) ($play['user']['username'] ?? '');
-        $owner = $this->ownerOfPlay($type, strtolower((string) ($play['server_name'] ?? '')), strtolower($username), $owners, $hints);
+        $owner = $this->ownerOfPlay($type, strtolower((string) ($play['server_name'] ?? '')), strtolower($username), $owners, $hints, (string) ($play['user']['server_user_id'] ?? ''));
         $mediaType = (string) ($play['media_type'] ?? '');
         $episode = $mediaType === 'episode';
         $started = strtotime((string) ($play['started_at'] ?? '')) ?: 0;
@@ -188,6 +194,26 @@ trait People
         ];
     }
 
+    /** Tracearr's server_user_id => the media server's own ID (external_user_id); none when they can't be read. */
+    private function peopleExternalIds(): array
+    {
+        $ids = [];
+        try {
+            foreach ($this->client()->users() as $identity) {
+                foreach ($identity['accounts'] ?? [] as $account) {
+                    $external = self::sameId((string) ($account['external_user_id'] ?? ''));
+                    if ($external !== '' && (string) ($account['server_user_id'] ?? '') !== '') {
+                        $ids[(string) $account['server_user_id']] = $external;
+                    }
+                }
+            }
+        } catch (Throwable) {
+            return [];
+        }
+
+        return $ids;
+    }
+
     /** Tracearr's server names, lower case; none when they can't be read (then the plays still count). */
     private function peopleServerNames(): array
     {
@@ -204,10 +230,15 @@ trait People
      * account has no server recorded (older Paywarr), or Paywarr's name for
      * the server isn't one Tracearr has and the name played on one server
      * only. $hints: 'servers' Tracearr's server names, 'servers_of' how many
-     * servers each "type|username" played on.
+     * servers each "type|username" played on, 'externals' server_user_id =>
+     * the media server's own ID, which goes before all of it.
      */
-    private function ownerOfPlay(string $type, string $server, string $username, array $owners, array $hints): ?array
+    private function ownerOfPlay(string $type, string $server, string $username, array $owners, array $hints, string $account = ''): ?array
     {
+        $external = $hints['externals'][$account] ?? '';
+        if ($external !== '' && isset($owners['id|' . $external])) {
+            return $owners['id|' . $external];
+        }
         if (isset($owners[$type . '|' . $server . '|' . $username])) {
             return $owners[$type . '|' . $server . '|' . $username];
         }

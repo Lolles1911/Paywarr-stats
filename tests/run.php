@@ -156,15 +156,15 @@ function tracearrWithCustomers(): void
 
 test('stats: the customer\'s media users are read from Paywarr, old and new style', function () {
     same([
-        ['type' => 'jellyfin', 'username' => 'mette', 'id' => '1', 'server' => 'Jelly A'],
-        ['type' => 'emby', 'username' => 'Mette', 'id' => '2', 'server' => ''],
-        ['type' => '', 'username' => 'old', 'id' => '3', 'server' => ''],
-        ['type' => 'jellyfin', 'username' => 'mette', 'id' => '4', 'server' => 'Jelly B'],
+        ['type' => 'jellyfin', 'username' => 'mette', 'id' => '1', 'server' => 'Jelly A', 'remote' => 'a1b2-c3'],
+        ['type' => 'emby', 'username' => 'Mette', 'id' => '2', 'server' => '', 'remote' => ''],
+        ['type' => '', 'username' => 'old', 'id' => '3', 'server' => '', 'remote' => ''],
+        ['type' => 'jellyfin', 'username' => 'mette', 'id' => '4', 'server' => 'Jelly B', 'remote' => ''],
     ], stats()->mediaAccounts([
-        ['wizarr_users:1' => '1:mette:jellyfin', 'wizarr_server:1' => 'Jelly A', 'wizarr_users:4' => '2:Mette:emby', 'seerr_user_id' => '5'],
+        ['wizarr_users:1' => '1:mette:jellyfin', 'wizarr_server:1' => 'Jelly A', 'wizarr_user_ids:1' => '1:a1b2-c3', 'wizarr_users:4' => '2:Mette:emby', 'wizarr_user_ids:4' => '9:not-hers', 'seerr_user_id' => '5'],
         ['wizarr_users' => '3:old', 'wizarr_users:1' => '1:mette:jellyfin', 'wizarr_server:1' => 'Jelly A'],
         ['wizarr_users:2' => '4:mette:jellyfin', 'wizarr_server:2' => 'Jelly B'],
-    ]), 'parsed with their server, duplicates once, the same name on two servers twice');
+    ]), 'parsed with their server and own ID (only their own), duplicates once, the same name on two servers twice');
 });
 
 test('stats: only identities with the customer\'s own accounts are matched', function () {
@@ -224,6 +224,47 @@ test('admin data: two customers called anna on two Jellyfin servers each get the
 
     $old = $stats->accountOwners([(object) ['user_id' => 3, 'status' => 'active', 'properties' => new \App\Models\PropertyList(['wizarr_users' => '5:anna:jellyfin'])]]);
     same(3, $play('Jelly A', $old), 'older Paywarr without the server: matched by the name, as before');
+});
+
+test('stats: the media server\'s own ID finds the account, whatever its name or server name', function () {
+    [$identities, $names] = twoJellyfins();
+    $stats = stats();
+    same(['anna-b'], $stats->matchIdentities([['type' => 'jellyfin', 'username' => 'anna', 'id' => '1', 'server' => 'Living room', 'remote' => 'GUID-B']], $identities, $names), 'by the ID, case and dashes aside; no server name needed');
+    same(0, $stats->ambiguousAccounts, 'nothing unclear');
+    same(['anna-a'], $stats->matchIdentities([['type' => 'jellyfin', 'username' => 'anna-renamed', 'id' => '1', 'server' => '', 'remote' => 'guid-a']], $identities, $names), 'renamed on the server: still theirs');
+    same(['anna-a'], $stats->matchIdentities([['type' => 'jellyfin', 'username' => 'anna', 'id' => '1', 'server' => 'Jelly A', 'remote' => 'guid-unknown']], $identities, $names), 'an ID Tracearr doesn\'t have: the names, as before');
+    same([], $stats->matchIdentities([['type' => 'jellyfin', 'username' => 'anna', 'id' => '1', 'server' => 'Living room', 'remote' => 'guid-unknown']], $identities, $names), 'and still nothing when the names can\'t tell');
+});
+
+test('stats: an identity Tracearr shares with someone else gives only the customer\'s own plays', function () {
+    $play = fn (string $account, string $title, int $daysAgo) => ['media_title' => $title, 'media_type' => 'movie', 'server_name' => 'Jelly A', 'duration_ms' => 3600000, 'percent_complete' => 100,
+        'started_at' => gmdate('Y-m-d\TH:i:s\Z', time() - $daysAgo * 86400), 'user' => ['server_user_id' => $account], 'genres' => ['Drama']];
+    stub('/_test/set', [
+        'identities' => [['id' => 'mix', 'username' => 'anna', 'accounts' => [
+            ['server_id' => 'srv-a', 'server_type' => 'jellyfin', 'server_user_id' => 'mix-1', 'external_user_id' => 'guid-a', 'username' => 'anna', 'removed_at' => null],
+            ['server_id' => 'srv-b', 'server_type' => 'jellyfin', 'server_user_id' => 'mix-2', 'external_user_id' => 'guid-b', 'username' => 'bob', 'removed_at' => null]]]],
+        'stats' => ['mix' => ['windows' => windows(99, 99, 99, 99, 99, 99), 'top_genres' => [['genre' => 'Horror', 'plays' => 99]]]],
+        'history' => ['mix' => [$play('mix-1', 'Anna\'s film', 2), $play('mix-2', 'Bob\'s secret', 1), $play('mix-1', 'Older film', 20), ['media_title' => 'No account', 'media_type' => 'movie', 'started_at' => gmdate('Y-m-d\TH:i:s\Z')]]],
+        'watched' => ['mix' => ['show' => [], 'movie' => [['media_type' => 'movie', 'title' => 'Bob\'s secret', 'watched_state' => 'watched', 'plays' => 1]]]],
+    ]);
+    $stats = stats()->statsFor([['type' => 'jellyfin', 'username' => 'anna', 'id' => '1', 'server' => 'Jelly A', 'remote' => 'guid-a']]);
+    same([1, 2], [$stats['windows']['last_7']['plays'], $stats['windows']['all_time']['plays']], 'only anna\'s plays count, not the identity\'s totals');
+    same(['Drama' => 2], $stats['genres'], 'genres from her plays');
+    same(2, $stats['movies_watched'], 'her movies');
+    same(['Anna\'s film', 'Older film'], array_column($stats['recent'], 'title'), 'bob\'s play and one without its account left out');
+    ok(str_contains(stats()->pageHtml($stats, '/stats/poster/'), 'counted from your latest plays only'), 'the page says so');
+    ok(!str_contains(json_encode($stats), 'Bob'), 'nothing of bob\'s anywhere');
+});
+
+test('admin data: the media server\'s own ID ties a play to its customer before any name', function () {
+    $service = fn (int $user, string $server, string $remote) => (object) ['user_id' => $user, 'status' => 'active',
+        'properties' => new \App\Models\PropertyList(['wizarr_users:1' => '5:anna:jellyfin', 'wizarr_server:1' => $server, 'wizarr_user_ids:1' => '5:' . $remote])];
+    $stats = stats();
+    $owners = $stats->accountOwners([$service(1, 'Living room', 'guid-a'), $service(2, 'Basement', 'guid-b')]);
+    $hints = ['servers' => ['jelly a', 'jelly b'], 'externals' => ['acc-a' => 'guida', 'acc-b' => 'guidb']];
+    $who = fn (string $server, string $account) => $stats->peopleTracearrPlay(['server_type' => 'jellyfin', 'server_name' => $server, 'user' => ['username' => 'anna', 'server_user_id' => $account], 'media_title' => 'x'], $owners, $hints)['who'];
+    same([1, 2], [$who('Jelly A', 'acc-a'), $who('Jelly B', 'acc-b')], 'each by the ID, though no server name matches');
+    same(null, $who('Jelly C', 'acc-c'), 'an account no customer has the ID of: no one');
 });
 
 test('stats: numbers from all the customer\'s identities, and never anyone else\'s', function () {
