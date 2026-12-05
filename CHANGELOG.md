@@ -12,7 +12,6 @@ of its release on GitHub (`.github/release-notes.sh` puts it there).
   **To do after updating:** roles with all permissions need nothing; give staff
   roles that should keep seeing it the new permission. See
   [Who sees viewing data](docs/overview.md#who-sees-viewing-data).
-- The admin pages check it on every request (Refresh, tabs), not only when opened.
 
 ## 1.20.0 (2026-12-05)
 

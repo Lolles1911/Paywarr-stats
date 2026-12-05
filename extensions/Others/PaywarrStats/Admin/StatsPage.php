@@ -26,17 +26,6 @@ trait StatsPage
         return PaywarrStats::isAdmin(Auth::user());
     }
 
-    /**
-     * Every request of the page, also Livewire's later ones (Refresh, tabs),
-     * not only opening it: a role changed meanwhile is refused at once.
-     */
-    public function bootStatsPage(): void
-    {
-        if (!static::canAccess()) {
-            abort(403);
-        }
-    }
-
     /** In Paywarr's menu (Paywarr 2.22+: "Paywarr: Viewing"), else in "Paywarr Stats". Once. */
     public static function getNavigationGroup(): string|\UnitEnum|null
     {

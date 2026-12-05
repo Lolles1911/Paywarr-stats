@@ -60,8 +60,8 @@ What customers watch (plays, history, "Streaming now", posters) has its own
 permission: in Paymenter's admin under **Roles**, tick **View viewing data
 (Paywarr Stats)** (`admin.paywarr_stats.view`) together with **View Services**
 (`admin.services.view`). A role with all permissions has both; a role with only
-one of them sees none of it. It is checked on the admin pages (also on every
-Refresh and tab change, so a role changed meanwhile is refused at once), on
+one of them sees none of it. It is checked on the admin pages (Paymenter asks
+again on every Refresh, so a role changed meanwhile is refused at once), on
 `/stats/admin` and on its posters; for anyone else those addresses don't exist.
 Customers always see their own stats, and only their own.
 

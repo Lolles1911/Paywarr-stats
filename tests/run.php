@@ -794,26 +794,27 @@ test('overview: only staff, the page escapes what it prints, and Danish', functi
     ok(str_contains(inLocale('da', fn () => overviewStats()->adminHtml(overviewStats()->overview())), 'Ser lige nu'), 'Danish');
 });
 
-test('viewing data: its own permission, checked on every page, poster and Livewire request', function () {
+test('viewing data: its own permission, checked on the pages, the overview and its posters', function () {
     overviewFixture();
     $services = new FakeUser(false, 7, ['admin.services.view']);
     $viewing = new FakeUser(false, 7, [PaywarrStats::PERMISSION]);
     same([false, false, true, true], array_map(fn ($u) => PaywarrStats::isAdmin($u), [$services, $viewing, new FakeUser(false, 7, ['admin.services.view', PaywarrStats::PERMISSION]), new FakeUser(false, 7, ['*'])]),
         'only "View services" or only the new one: no; both, or all permissions: yes');
-    // The three admin pages share StatsPage's checks (Filament itself isn't loaded here).
+    // The three admin pages share StatsPage's canAccess(); Filament asks it on opening and on every
+    // Livewire request (tests/integration checks that in a running Paymenter).
     require_once __DIR__ . '/../extensions/Others/PaywarrStats/Admin/StatsPage.php';
     $page = new class
     {
         use \Paymenter\Extensions\Others\PaywarrStats\Admin\StatsPage;
     };
-    foreach ([[null, 404, 403, false], [$services, 404, 403, false], [$viewing, 404, 403, false], [new FakeUser(true), 200, 200, true]] as [$user, $route, $livewire, $menu]) {
+    foreach ([[null, 404, false], [$services, 404, false], [$viewing, 404, false], [new FakeUser(true), 200, true]] as [$user, $route, $menu]) {
         \Illuminate\Support\Facades\Auth::$user = $user;
         $who = $user === null ? 'signed out' : ($menu ? 'staff with the permission' : 'staff without it');
         same($route, statusOf(fn () => overviewStats()->adminPage()), $who . ': /stats/admin');
         if ($route === 404) {
             same(404, statusOf(fn () => overviewStats()->adminPoster(1)), $who . ': /stats/admin/poster/1');
         }
-        same([$menu, $livewire], [$page::canAccess(), statusOf(fn () => $page->bootStatsPage())], $who . ': the admin pages and their Livewire requests');
+        same($menu, $page::canAccess(), $who . ': the admin pages');
     }
     \Illuminate\Support\Facades\Auth::$user = null;
     \Illuminate\Support\Facades\Event::$listeners = [];
