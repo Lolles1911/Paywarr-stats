@@ -3,6 +3,17 @@
 What changed in each version of Paywarr Stats. Each section is also the text
 of its release on GitHub (`.github/release-notes.sh` puts it there).
 
+## 1.19.1 (2026-12-05)
+
+- **The same username on two servers is no longer mixed up.** If two people
+  are called "anna" on two Jellyfin servers, each customer now sees only their
+  own anna, told apart by the server's name, on My stats, in Wrapped and on the
+  admin pages. When it can't be told apart, that account is left out instead
+  of guessed, and the log says so. Silo accounts are matched by Silo's account
+  ID. See [How it works](docs/how-it-works.md).
+- Fix: Silo's history on the admin pages was also asked for by username, not
+  only by account ID.
+
 ## 1.19.0 (2026-12-05)
 
 - **One item in the admin menu, with tabs.** With Paywarr 2.23, Viewing per

@@ -156,20 +156,74 @@ function tracearrWithCustomers(): void
 
 test('stats: the customer\'s media users are read from Paywarr, old and new style', function () {
     same([
-        ['type' => 'jellyfin', 'username' => 'mette', 'id' => '1'],
-        ['type' => 'emby', 'username' => 'Mette', 'id' => '2'],
-        ['type' => '', 'username' => 'old', 'id' => '3'],
+        ['type' => 'jellyfin', 'username' => 'mette', 'id' => '1', 'server' => 'Jelly A'],
+        ['type' => 'emby', 'username' => 'Mette', 'id' => '2', 'server' => ''],
+        ['type' => '', 'username' => 'old', 'id' => '3', 'server' => ''],
+        ['type' => 'jellyfin', 'username' => 'mette', 'id' => '4', 'server' => 'Jelly B'],
     ], stats()->mediaAccounts([
-        ['wizarr_users:1' => '1:mette:jellyfin', 'wizarr_users:4' => '2:Mette:emby', 'seerr_user_id' => '5'],
-        ['wizarr_users' => '3:old', 'wizarr_users:1' => '1:mette:jellyfin'],
-    ]), 'parsed, duplicates once');
+        ['wizarr_users:1' => '1:mette:jellyfin', 'wizarr_server:1' => 'Jelly A', 'wizarr_users:4' => '2:Mette:emby', 'seerr_user_id' => '5'],
+        ['wizarr_users' => '3:old', 'wizarr_users:1' => '1:mette:jellyfin', 'wizarr_server:1' => 'Jelly A'],
+        ['wizarr_users:2' => '4:mette:jellyfin', 'wizarr_server:2' => 'Jelly B'],
+    ]), 'parsed with their server, duplicates once, the same name on two servers twice');
 });
 
 test('stats: only identities with the customer\'s own accounts are matched', function () {
     $identities = [identity('a', [['jellyfin', 'Mette']]), identity('b', [['emby', 'mette']]), identity('c', [['jellyfin', 'ole']]), identity('d', [['jellyfin', 'mette2']]), identity('e', [['plex', 'gone']], ['gone'])];
     same(['a'], stats()->matchIdentities([['type' => 'jellyfin', 'username' => 'mette']], $identities), 'same type and username, any case');
-    same(['a', 'b'], stats()->matchIdentities([['type' => '', 'username' => 'mette']], $identities), 'no type recorded: any server');
+    same(['c'], stats()->matchIdentities([['type' => '', 'username' => 'ole']], $identities), 'no type recorded: a name on one server only still matches');
+    $stats = stats();
+    same([], $stats->matchIdentities([['type' => '', 'username' => 'mette']], $identities), 'no type recorded and the name on two servers: left out, not guessed');
+    same(1, $stats->ambiguousAccounts, 'counted as unclear');
     same([], stats()->matchIdentities([['type' => 'plex', 'username' => 'gone']], $identities), 'a removed account is not theirs any more');
+});
+
+/** Two Jellyfin servers in Tracearr, each with its own "anna" (another person), as the servers' names show. */
+function twoJellyfins(): array
+{
+    $anna = fn (string $id, string $server, string $external) => ['id' => $id, 'username' => 'anna', 'accounts' => [
+        ['server_id' => $server, 'server_type' => 'jellyfin', 'server_user_id' => $id . '-1', 'external_user_id' => $external, 'username' => 'Anna', 'removed_at' => null]]];
+
+    return [[$anna('anna-a', 'srv-a', 'guid-a'), $anna('anna-b', 'srv-b', 'guid-b')], fn () => ['srv-a' => 'Jelly A', 'srv-b' => 'Jelly B']];
+}
+
+test('stats: the same username on two Jellyfin servers goes to the right customer by the server', function () {
+    [$identities, $names] = twoJellyfins();
+    $stats = stats();
+    same(['anna-a'], $stats->matchIdentities([['type' => 'jellyfin', 'username' => 'anna', 'id' => '1', 'server' => 'Jelly A']], $identities, $names), 'anna on Jelly A: only that server\'s anna');
+    same(['anna-b'], $stats->matchIdentities([['type' => 'jellyfin', 'username' => 'anna', 'id' => '1', 'server' => 'jelly b']], $identities, $names), 'anna on Jelly B, any case');
+    same(0, $stats->ambiguousAccounts, 'nothing unclear');
+    same(['anna-a', 'anna-b'], $stats->matchIdentities([['type' => 'jellyfin', 'username' => 'anna', 'id' => '1', 'server' => 'Jelly A'], ['type' => 'jellyfin', 'username' => 'anna', 'id' => '2', 'server' => 'Jelly B']], $identities, $names), 'anna on both: both');
+    \Illuminate\Support\Facades\Log::$infos = [];
+    same([], $stats->matchIdentities([['type' => 'jellyfin', 'username' => 'anna', 'id' => '1', 'server' => 'Living room']], $identities, $names), 'a server name Tracearr doesn\'t know: neither anna');
+    same([], $stats->matchIdentities([['type' => 'jellyfin', 'username' => 'anna', 'id' => '1', 'server' => '']], $identities, $names), 'no server recorded: neither anna');
+    same(1, $stats->ambiguousAccounts, 'counted as unclear');
+    ok(count(\Illuminate\Support\Facades\Log::$infos) === 2 && !str_contains(implode(' ', \Illuminate\Support\Facades\Log::$infos), 'anna'), 'logged, without the username');
+    same([], $stats->matchIdentities([['type' => 'jellyfin', 'username' => 'anna', 'id' => '1', 'server' => 'Jelly A']], $identities, fn () => throw new RuntimeException('down')), 'servers unreadable: left out, no error');
+});
+
+test('silo: the account is matched by Silo\'s own ID when Tracearr has it', function () {
+    $silo = fn (string $id, string $server, string $external) => ['id' => $id, 'username' => 'anna', 'accounts' => [
+        ['server_id' => $server, 'server_type' => 'silo', 'server_user_id' => $id, 'external_user_id' => $external, 'username' => 'anna', 'removed_at' => null]]];
+    $identities = [$silo('s-7', 'silo-1', '7'), $silo('s-9', 'silo-2', '9')];
+    same(['s-9'], stats()->matchIdentities([['type' => 'silo', 'username' => 'anna', 'id' => '9', 'server' => '']], $identities), 'the ID decides, not the name');
+});
+
+test('admin data: two customers called anna on two Jellyfin servers each get their own plays', function () {
+    $service = fn (int $user, string $server, string $status = 'active') => (object) ['user_id' => $user, 'status' => $status,
+        'properties' => new \App\Models\PropertyList(['wizarr_users:1' => '5:anna:jellyfin', 'wizarr_server:1' => $server])];
+    $stats = stats();
+    $owners = $stats->accountOwners([$service(1, 'Jelly A'), $service(2, 'Jelly B')]);
+    $play = fn (string $server, array $owners, array $hints = []) => $stats->peopleTracearrPlay(['server_type' => 'jellyfin', 'server_name' => $server, 'user' => ['username' => 'Anna'], 'media_title' => 'x'], $owners, $hints)['who'];
+    same([1, 2], [$play('Jelly A', $owners), $play('jelly b', $owners)], 'each by the server');
+    same(null, $play('Den gamle', $owners), 'a server Paywarr doesn\'t name, and two annas: no one');
+
+    $one = $stats->accountOwners([$service(1, 'Jelly A')]);
+    same(null, $play('Jelly B', $one, ['servers' => ['jelly a', 'jelly b']]), 'Tracearr has the customer\'s server too: anna on another server is someone else');
+    same(1, $play('Jellyfin', $one, ['servers' => ['jellyfin'], 'servers_of' => ['jellyfin|anna' => 1]]), 'Paywarr names the server otherwise, and anna plays on one server only: the customer');
+    same(null, $play('Jellyfin', $one, ['servers' => ['jellyfin', 'jelly 2'], 'servers_of' => ['jellyfin|anna' => 2]]), 'but not when anna plays on two servers');
+
+    $old = $stats->accountOwners([(object) ['user_id' => 3, 'status' => 'active', 'properties' => new \App\Models\PropertyList(['wizarr_users' => '5:anna:jellyfin'])]]);
+    same(3, $play('Jelly A', $old), 'older Paywarr without the server: matched by the name, as before');
 });
 
 test('stats: numbers from all the customer\'s identities, and never anyone else\'s', function () {

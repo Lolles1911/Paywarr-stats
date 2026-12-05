@@ -59,8 +59,15 @@ trait People
         $plays = [];
         if ($this->watchConfigured()) {
             try {
-                foreach ($this->client()->history($since, 20000) as $play) {
-                    $plays[] = $this->peopleTracearrPlay($play, $owners);
+                $history = $this->client()->history($since, 20000);
+                // How many servers each name played on here: a name on two of them is only matched by its server.
+                $serversOf = [];
+                foreach ($history as $play) {
+                    $serversOf[strtolower((string) ($play['server_type'] ?? '')) . '|' . strtolower((string) ($play['user']['username'] ?? ''))][strtolower((string) ($play['server_name'] ?? ''))] = true;
+                }
+                $hints = ['servers_of' => array_map('count', $serversOf), 'servers' => $this->peopleServerNames()];
+                foreach ($history as $play) {
+                    $plays[] = $this->peopleTracearrPlay($play, $owners, $hints);
                 }
             } catch (Throwable $e) {
                 $errors[] = 'Tracearr: ' . $e->getMessage();
@@ -68,8 +75,8 @@ trait People
         }
         if ($this->siloDirect()) {
             foreach ($owners as $key => $owner) {
-                if (!str_starts_with($key, 'silo|')) {
-                    continue;
+                if (!str_starts_with($key, 'silo|') || !ctype_digit(substr($key, 5))) {
+                    continue; // "silo|<username>" is only for Tracearr's plays
                 }
                 try {
                     foreach ($this->silo()->history(substr($key, 5), 1000) as $play) {
@@ -94,31 +101,53 @@ trait People
     }
 
     /**
-     * Which customer has each media server user: "type|username" (Silo:
-     * "silo|account ID") => ['who' => Paymenter user ID, 'server' => name].
-     * An active subscription wins over an old one with the same user.
+     * Which customer has each media server user: "type|server|username"
+     * (server: the name Paywarr recorded), and "type|username" when only one
+     * customer has that name on that kind of server (Silo: "silo|account ID")
+     * => ['who' => Paymenter user ID, 'server' => name]. An active
+     * subscription wins over an old one with the same user.
      */
     public function accountOwners(iterable $services): array
     {
         $owners = [];
+        $claims = []; // "type|username" => [servers, customers] that have it
         foreach ($services as $service) {
             $props = $this->propertiesOf($service);
             $active = in_array((string) ($service->status ?? ''), ['active', 'suspended'], true);
+            $who = $service->user_id ?? ($service->user->id ?? null);
             foreach ($props as $key => $value) {
                 if ($key !== 'wizarr_users' && !str_starts_with((string) $key, 'wizarr_users:')) {
                     continue;
                 }
-                $server = (string) ($props['wizarr_server' . substr((string) $key, strlen('wizarr_users'))] ?? '');
-                foreach ($this->mediaAccounts([[$key => $value]]) as $account) {
-                    $mapKey = $account['type'] === 'silo' ? 'silo|' . $account['id'] : $account['type'] . '|' . strtolower($account['username']);
-                    if (!isset($owners[$mapKey]) || $active) {
-                        $owners[$mapKey] = ['who' => $service->user_id ?? ($service->user->id ?? null), 'server' => $server !== '' ? $server : ($account['type'] === 'silo' ? 'Silo' : '')];
-                        if ($account['type'] === 'silo') {
+                foreach ($this->mediaAccounts([[$key => $value, 'wizarr_server' . substr((string) $key, strlen('wizarr_users')) => $props['wizarr_server' . substr((string) $key, strlen('wizarr_users'))] ?? '']]) as $account) {
+                    $server = $account['server'];
+                    $owner = ['who' => $who, 'server' => $server !== '' ? $server : ($account['type'] === 'silo' ? 'Silo' : '')];
+                    if ($account['type'] === 'silo') {
+                        if (!isset($owners['silo|' . $account['id']]) || $active) {
+                            $owners['silo|' . $account['id']] = $owner;
                             // Tracearr (3.3+) names Silo users by username.
-                            $owners['silo|' . strtolower($account['username'])] = $owners[$mapKey];
+                            $owners['silo|' . strtolower($account['username'])] = $owner;
                         }
+
+                        continue;
                     }
+                    $short = $account['type'] . '|' . strtolower($account['username']);
+                    $full = $account['type'] . '|' . strtolower($server) . '|' . strtolower($account['username']);
+                    if (!isset($owners[$full]) || $active) {
+                        $owners[$full] = $owner;
+                    }
+                    if (!isset($owners[$short]) || $active) {
+                        $owners[$short] = $owner;
+                    }
+                    $claims[$short]['servers'][strtolower($server)] = true;
+                    $claims[$short]['who'][(string) $who] = true;
                 }
+            }
+        }
+        // The same name on two servers, for two customers: only the server tells whose it is.
+        foreach ($claims as $short => $claim) {
+            if (count($claim['servers']) > 1 && count($claim['who']) > 1) {
+                unset($owners[$short]);
             }
         }
 
@@ -126,11 +155,11 @@ trait People
     }
 
     /** A Tracearr play as PeopleStats reads it. */
-    public function peopleTracearrPlay(array $play, array $owners): array
+    public function peopleTracearrPlay(array $play, array $owners, array $hints = []): array
     {
         $type = strtolower((string) ($play['server_type'] ?? ''));
         $username = (string) ($play['user']['username'] ?? '');
-        $owner = $owners[$type . '|' . strtolower($username)] ?? null;
+        $owner = $this->ownerOfPlay($type, strtolower((string) ($play['server_name'] ?? '')), strtolower($username), $owners, $hints);
         $mediaType = (string) ($play['media_type'] ?? '');
         $episode = $mediaType === 'episode';
         $started = strtotime((string) ($play['started_at'] ?? '')) ?: 0;
@@ -157,6 +186,40 @@ trait People
             // Tracearr 3.3: the profile (Silo, tofa) when it isn't the account's main one.
             'profile' => trim((string) ($play['profile'] ?? '')),
         ];
+    }
+
+    /** Tracearr's server names, lower case; none when they can't be read (then the plays still count). */
+    private function peopleServerNames(): array
+    {
+        try {
+            return array_map('strtolower', array_values($this->tracearrServerNames()));
+        } catch (Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * The customer a Tracearr play belongs to. By its server's name first;
+     * by the name alone only when that can't be someone else: the customer's
+     * account has no server recorded (older Paywarr), or Paywarr's name for
+     * the server isn't one Tracearr has and the name played on one server
+     * only. $hints: 'servers' Tracearr's server names, 'servers_of' how many
+     * servers each "type|username" played on.
+     */
+    private function ownerOfPlay(string $type, string $server, string $username, array $owners, array $hints): ?array
+    {
+        if (isset($owners[$type . '|' . $server . '|' . $username])) {
+            return $owners[$type . '|' . $server . '|' . $username];
+        }
+        $owner = $owners[$type . '|' . $username] ?? null;
+        if ($owner === null || $type === 'silo' || ($owner['server'] ?? '') === '') {
+            return $owner;
+        }
+        if (in_array(strtolower((string) $owner['server']), $hints['servers'] ?? [], true)) {
+            return null; // Tracearr has the customer's server too, so this play is on another one: someone else's
+        }
+
+        return ($hints['servers_of'][$type . '|' . $username] ?? 1) <= 1 ? $owner : null;
     }
 
     /** A Silo play as PeopleStats reads it: the app is Silo's client name ("Silo for Apple TV"). */
