@@ -3,7 +3,6 @@
 namespace Paymenter\Extensions\Others\PaywarrStats\Admin;
 
 use Filament\Actions\Action;
-use Filament\Navigation\NavigationItem;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\HtmlString;
@@ -12,8 +11,7 @@ use Paymenter\Extensions\Others\PaywarrStats\PeopleStats;
 use Throwable;
 
 /**
- * Shared by the Paywarr Stats admin pages: shown in both the "Paywarr Stats"
- * and the "Paywarr" group, the numbers (kept 10 minutes) with a Refresh
+ * Shared by the Paywarr Stats admin pages: their place in the menu, the numbers (kept 10 minutes) with a Refresh
  * button, and small bars, durations and money as HTML.
  */
 trait StatsPage
@@ -27,20 +25,22 @@ trait StatsPage
         return PaywarrStats::isAdmin(Auth::user());
     }
 
-    /** In "Paywarr Stats" and, as the same page, in "Paywarr: Operations". */
-    public static function getNavigationItems(): array
+    /** In Paywarr's menu (Paywarr 2.22+: "Paywarr: Viewing"), else in "Paywarr Stats". Once. */
+    public static function getNavigationGroup(): string|\UnitEnum|null
     {
-        $items = parent::getNavigationItems();
-        $route = static::getNavigationItemActiveRoutePattern();
-        $items[] = NavigationItem::make(static::getNavigationLabel())
-            ->key(static::class . '@paywarr')
-            ->group('Paywarr: Operations')
-            ->icon(static::getNavigationIcon())
-            ->isActiveWhen(fn (): bool => request()->routeIs($route))
-            ->sort(350 + (int) static::getNavigationSort() % 100)
-            ->url(static::getNavigationUrl());
+        return self::paywarrMenu('groupOf') ?? parent::getNavigationGroup();
+    }
 
-        return $items;
+    public static function getNavigationSort(): ?int
+    {
+        return self::paywarrMenu('sortOf') ?? parent::getNavigationSort();
+    }
+
+    private static function paywarrMenu(string $method): string|int|null
+    {
+        $menu = 'Paymenter\\Extensions\\Servers\\Wizarr\\Admin\\PaywarrMenu';
+
+        return class_exists($menu) && method_exists($menu, $method) ? $menu::$method(static::class) : null;
     }
 
     protected function people(): array

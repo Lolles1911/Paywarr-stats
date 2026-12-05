@@ -1173,6 +1173,18 @@ test('admin: nothing is folded away; sections are always open', function () {
     same([], $folded, 'files with folded or foldable sections');
 });
 
+test('admin: the pages are in the menu once, in Paywarr\'s group when Paywarr has one', function () {
+    $dir = __DIR__ . '/../extensions/Others/PaywarrStats/Admin/';
+    $trait = (string) file_get_contents($dir . 'StatsPage.php');
+    ok(str_contains($trait, "paywarrMenu('groupOf')") && str_contains($trait, "paywarrMenu('sortOf')"), 'group and place from Paywarr\'s menu');
+    ok(!str_contains($trait, 'getNavigationItems') && !str_contains($trait, 'Paywarr: Operations'), 'no second menu item');
+    foreach (['StatsCustomers', 'StatsServers', 'StatsTrends'] as $page) {
+        ok(str_contains((string) file_get_contents($dir . 'Pages/' . $page . '.php'), "\$navigationGroup = 'Paywarr Stats'"), $page . ': Paywarr Stats without Paywarr\'s menu');
+    }
+    $customers = (string) file_get_contents($dir . 'Pages/StatsCustomers.php');
+    ok(str_contains($customers, '->group(static::getNavigationGroup())'), 'Stats overview in the same group');
+});
+
 /* ---------- summary ---------- */
 
 echo "\n" . $results['pass'] . ' passed, ' . count($results['fail']) . " failed\n";
