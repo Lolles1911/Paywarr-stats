@@ -23,7 +23,7 @@ use Throwable;
 #[ExtensionMeta(
     name: 'Paywarr Stats',
     description: 'Shows each customer their own watch statistics from Tracearr or Silo, on a page in the client area.',
-    version: '1.24.0',
+    version: '1.25.0',
     author: 'Paywarr',
     url: 'https://github.com/Lolles1911/Paywarr-stats',
 )]
@@ -1055,10 +1055,10 @@ class PaywarrStats extends Extension
                 }
             }
             array_push($plays, ...$part['plays']);
-            // The same show on two servers counts once, with the furthest progress.
+            // The same show on two servers counts once (by its ID; see TitleKey), with the furthest progress.
             foreach ($part['shows'] as $show) {
-                $key = strtolower($show['title']);
-                $known = $shows[$key] ?? ['title' => $show['title'], 'plays' => 0, 'watched' => 0, 'episodes' => null, 'last' => ''];
+                $key = $show['key'] ?? TitleKey::of($show['title'], null, [], 'show');
+                $known = $shows[$key] ?? ['key' => $key, 'year' => $show['year'] ?? null, 'title' => $show['title'], 'plays' => 0, 'watched' => 0, 'episodes' => null, 'last' => ''];
                 $known['plays'] += $show['plays'];
                 $known['watched'] = max($known['watched'], $show['watched']);
                 $known['episodes'] = $show['episodes'] !== null ? max((int) $known['episodes'], $show['episodes']) : $known['episodes'];
@@ -1069,6 +1069,40 @@ class PaywarrStats extends Extension
         }
         usort($plays, fn ($a, $b) => strcmp($b['started_at'], $a['started_at']));
         arsort($genres);
+        // A title known by name only (Silo) joins the same one known by ID (Tracearr), when there is just one.
+        $known = [];
+        foreach ($shows as $key => $show) {
+            $known[$key] = ['title' => $show['title'], 'year' => $show['year'], 'kind' => 'show'];
+        }
+        foreach ($plays as $play) {
+            $known[$play['key']] ??= $play['show'] !== '' ? ['title' => $play['show'], 'year' => null, 'kind' => 'show']
+                : ['title' => $play['title'], 'year' => TitleKey::year($play['year']), 'kind' => $play['type'] === 'movie' ? 'movie' : ''];
+        }
+        $into = TitleKey::fold($known);
+        foreach ($plays as &$play) {
+            $play['key'] = $into[$play['key']] ?? $play['key'];
+        }
+        unset($play);
+        foreach ($shows as $key => $show) {
+            $to = $into[$key];
+            if ($to !== $key) {
+                if (isset($shows[$to])) {
+                    $shows[$to]['plays'] += $show['plays'];
+                    $shows[$to]['watched'] = max($shows[$to]['watched'], $show['watched']);
+                    $shows[$to]['episodes'] ??= $show['episodes'];
+                    $shows[$to]['last'] = max($shows[$to]['last'], $show['last']);
+                } else {
+                    $shows[$to] = ['key' => $to] + $show;
+                }
+                unset($shows[$key]);
+            }
+        }
+        // Two shows of the same name: with their years.
+        $names = TitleKey::names(array_map(fn ($show) => ['title' => $show['title'], 'year' => $show['year']], $shows));
+        foreach ($shows as $key => &$show) {
+            $show['title'] = $names[$key];
+        }
+        unset($show);
         $episodes = array_sum(array_column($shows, 'watched'));
         usort($shows, fn ($a, $b) => strcmp($b['last'], $a['last']));
         $shows = array_slice($shows, 0, 6);
@@ -1090,7 +1124,7 @@ class PaywarrStats extends Extension
         // Each show or movie once, at its latest play.
         $recent = [];
         foreach ($plays as $play) {
-            $key = strtolower($play['show'] !== '' ? 'show|' . $play['show'] : 'movie|' . $play['title'] . '|' . $play['year']);
+            $key = $play['key'];
             if (!isset($recent[$key]) && count($recent) < 12) {
                 $recent[$key] = $play;
             }
@@ -1098,17 +1132,18 @@ class PaywarrStats extends Extension
         $recent = array_values($recent);
         foreach ($recent as &$play) {
             $play['poster'] = $posterNumber($play['poster_path']);
-            unset($play['poster_path']);
+            unset($play['poster_path'], $play['key']);
         }
         unset($play);
         foreach ($shows as &$show) {
             $path = '';
             foreach ($plays as $play) {
-                if ($path === '' && strcasecmp($play['show'], $show['title']) === 0) {
+                if ($path === '' && $play['key'] === $show['key']) {
                     $path = $play['poster_path'];
                 }
             }
             $show['poster'] = $posterNumber($path);
+            unset($show['key'], $show['year']);
         }
         unset($show);
 
@@ -1169,6 +1204,9 @@ class PaywarrStats extends Extension
             foreach ($this->client()->watchedMedia($id, 'show') as $show) {
                 if ((string) ($show['title'] ?? '') !== '') {
                     $part['shows'][] = [
+                        'key' => TitleKey::of((string) $show['title'], TitleKey::year($show['year'] ?? null),
+                            ['media' => $show['media_id'] ?? null, 'tvdb' => $show['tvdb_id'] ?? null, 'tmdb' => $show['tmdb_id'] ?? null, 'imdb' => $show['imdb_id'] ?? null], 'show'),
+                        'year' => TitleKey::year($show['year'] ?? null),
                         'title' => (string) $show['title'],
                         'plays' => (int) ($show['plays'] ?? 0),
                         'watched' => (int) ($show['episodes_watched'] ?? 0),
@@ -1228,8 +1266,8 @@ class PaywarrStats extends Extension
             }
             $done = !empty($raw['watched']) || ($play['percent'] ?? 0) >= 90;
             if ($play['show'] !== '') {
-                $show = strtolower($play['show']);
-                $part['shows'][$show] ??= ['title' => $play['show'], 'plays' => 0, 'watched' => 0, 'episodes' => null, 'last' => ''];
+                $show = $play['key'];
+                $part['shows'][$show] ??= ['key' => $show, 'year' => null, 'title' => $play['show'], 'plays' => 0, 'watched' => 0, 'episodes' => null, 'last' => ''];
                 $part['shows'][$show]['plays']++;
                 $part['shows'][$show]['last'] = max($part['shows'][$show]['last'], substr($play['started_at'], 0, 10));
                 $episode = $show . '|' . $play['season'] . '|' . $play['episode'] . '|' . strtolower($play['title']);
@@ -1237,8 +1275,8 @@ class PaywarrStats extends Extension
                     $seen[$episode] = true;
                     $part['shows'][$show]['watched']++;
                 }
-            } elseif ($play['type'] === 'movie' && $done && !isset($seen['movie|' . strtolower($play['title'])])) {
-                $seen['movie|' . strtolower($play['title'])] = true;
+            } elseif ($play['type'] === 'movie' && $done && !isset($seen['movie|' . $play['key']])) {
+                $seen['movie|' . $play['key']] = true;
                 $part['movies']++;
             }
         }
@@ -1326,6 +1364,9 @@ class PaywarrStats extends Extension
         $item = (string) ($play['media_item_id'] ?? '');
 
         return [
+            // Silo gives no TMDB/TVDB IDs in its history: by name, so it joins the same title from Tracearr (TitleKey).
+            'key' => ($play['series_title'] ?? '') !== '' ? TitleKey::of((string) $play['series_title'], null, [], 'show')
+                : TitleKey::of((string) ($play['media_title'] ?? ''), null, [], ($play['media_type'] ?? '') === 'movie' ? 'movie' : ''),
             'title' => (string) ($play['media_title'] ?? ''),
             'show' => (string) ($play['series_title'] ?? ''),
             'season' => $play['season_number'] ?? null,
@@ -1347,6 +1388,8 @@ class PaywarrStats extends Extension
     private function play(array $play): array
     {
         return [
+            // The show (an episode) or movie it is, by ID where there is one (TitleKey).
+            'key' => TitleKey::ofPlay($play),
             'title' => (string) ($play['media_title'] ?? ''),
             'show' => (string) ($play['show_title'] ?? ''),
             'season' => $play['season_number'] ?? null,

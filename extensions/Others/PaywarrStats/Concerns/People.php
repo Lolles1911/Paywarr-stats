@@ -6,6 +6,7 @@ use App\Models\Service;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Paymenter\Extensions\Others\PaywarrStats\PeopleStats;
+use Paymenter\Extensions\Others\PaywarrStats\TitleKey;
 use Throwable;
 
 /**
@@ -231,6 +232,9 @@ trait People
             'server' => (string) ($play['server_name'] ?? ''),
             'server_type' => $type,
             'title' => (string) (($episode ? ($play['show_title'] ?? null) : null) ?? ($play['media_title'] ?? '')),
+            // The show or movie by its ID where there is one (TitleKey), and a movie's year.
+            'key' => TitleKey::ofPlay($play),
+            'year' => $episode ? null : TitleKey::year($play['year'] ?? null),
             'episode' => $episode ? $code . (string) ($play['media_title'] ?? '') : null,
             'type' => in_array($mediaType, ['movie', 'episode'], true) ? $mediaType : 'other',
             'ms' => (int) ($play['duration_ms'] ?? 0),
@@ -319,6 +323,10 @@ trait People
             'server' => (string) ($owner['server'] ?? 'Silo') ?: 'Silo',
             'server_type' => 'silo',
             'title' => (string) (($episode ? ($play['series_title'] ?? null) : null) ?? ($play['media_title'] ?? '')),
+            // Silo's history has no TMDB/TVDB IDs: by name (TitleKey).
+            'key' => TitleKey::of((string) (($episode ? ($play['series_title'] ?? null) : null) ?? ($play['media_title'] ?? '')), null, [],
+                $episode ? 'show' : (($play['media_type'] ?? '') === 'movie' ? 'movie' : '')),
+            'year' => null,
             'episode' => $episode ? $code . (string) ($play['media_title'] ?? '') : null,
             'type' => $episode ? 'episode' : (($play['media_type'] ?? '') === 'movie' ? 'movie' : 'other'),
             'ms' => (int) round(((float) ($play['watched_seconds'] ?? $play['played_seconds'] ?? 0)) * 1000),

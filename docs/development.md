@@ -31,6 +31,7 @@ GitHub runs both, and `php -l` on every PHP file, on every push.
 | `extensions/Others/PaywarrStats/SiloClient.php` | The calls to Silo |
 | `extensions/Others/PaywarrStats/AdminOverview.php` | The staff overview: gathers Silo and Tracearr, linked to customers |
 | `extensions/Others/PaywarrStats/BusinessOverview.php` | The staff overview's business part, from Paymenter's subscriptions and invoices |
+| `extensions/Others/PaywarrStats/TitleKey.php` | Which show or movie a play is: by ID, else name and year |
 | `extensions/Others/PaywarrStats/PeopleStats.php` | The admin pages' numbers: per customer, per server, trends |
 | `extensions/Others/PaywarrStats/Concerns/People.php` | Gathers 60 days of plays from Tracearr and Silo and Paymenter's side of each customer |
 | `extensions/Others/PaywarrStats/Concerns/Wrapped.php` | The year in review: the section in My stats, the mails, the server's year |

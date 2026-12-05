@@ -155,7 +155,7 @@ class AdminOverview
                     $title = $show !== '' ? $show : (string) ($play['media_title'] ?? '') . (($play['media_type'] ?? '') === 'movie' && !empty($play['year']) ? ' (' . $play['year'] . ')' : '');
                     $poster = (string) ($play['poster_url'] ?? '');
                     $this->addTitle($titles, $title, $show !== '' ? 'show' : (string) ($play['media_type'] ?? ''), 1, $ms,
-                        PaywarrStats::isPosterPath($poster) ? $poster : '', $name, $who['name'] ?? $username);
+                        PaywarrStats::isPosterPath($poster) ? $poster : '', $name, $who['name'] ?? $username, TitleKey::ofPlay($play));
                 }
             });
             $attempt($this->tracearr->name(), function () use (&$servers, $names, $customers) {
@@ -176,6 +176,7 @@ class AdminOverview
         }
 
         usort($streams, fn ($a, $b) => strcmp($a['customer']['name'], $b['customer']['name']));
+        $titles = $this->foldTitles($titles);
         uasort($titles, fn ($a, $b) => [$b['plays'], $b['watch_ms']] <=> [$a['plays'], $a['watch_ms']]);
         uasort($people, fn ($a, $b) => [$b['watch_ms'], $b['plays']] <=> [$a['watch_ms'], $a['plays']]);
         $titles = array_slice(array_values($titles), 0, 12);
@@ -336,12 +337,13 @@ class AdminOverview
         return $customer ?? ['name' => $username !== '' ? $username : '?', 'email' => '', 'products' => [], 'status' => '', 'paid_until' => null, 'unknown' => true];
     }
 
-    private function addTitle(array &$titles, string $title, string $type, int $plays, int $ms, string $poster, string $server = '', string $viewer = ''): void
+    /** $key: the title's TitleKey; without one (Silo), by name. */
+    private function addTitle(array &$titles, string $title, string $type, int $plays, int $ms, string $poster, string $server = '', string $viewer = '', string $key = ''): void
     {
         if ($title === '') {
             return;
         }
-        $key = strtolower($title);
+        $key = $key !== '' ? $key : TitleKey::of($title, null, [], $type);
         $titles[$key] ??= ['title' => $title, 'type' => $type, 'plays' => 0, 'watch_ms' => 0, 'poster_path' => '', 'viewers' => [], 'servers' => []];
         $titles[$key]['plays'] += $plays;
         $titles[$key]['watch_ms'] += $ms;
@@ -354,6 +356,26 @@ class AdminOverview
         if ($viewer !== '') {
             $titles[$key]['viewers'][$viewer] = true;
         }
+    }
+
+    /** Silo's titles (by name) join the same title from Tracearr (by ID), when there is exactly one; see TitleKey. */
+    private function foldTitles(array $titles): array
+    {
+        $into = TitleKey::fold(array_map(fn ($title) => ['title' => $title['title'], 'kind' => $title['type']], $titles));
+        foreach ($titles as $key => $title) {
+            $to = $into[$key] ?? $key;
+            if ($to === $key || !isset($titles[$to])) {
+                continue;
+            }
+            $titles[$to]['plays'] += $title['plays'];
+            $titles[$to]['watch_ms'] += $title['watch_ms'];
+            $titles[$to]['poster_path'] = $titles[$to]['poster_path'] !== '' ? $titles[$to]['poster_path'] : $title['poster_path'];
+            $titles[$to]['viewers'] += $title['viewers'];
+            $titles[$to]['servers'] += $title['servers'];
+            unset($titles[$key]);
+        }
+
+        return $titles;
     }
 
     private function addPerson(array &$people, ?array $customer, string $username, string $server, int $plays, int $ms): void

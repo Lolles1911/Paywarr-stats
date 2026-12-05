@@ -13,6 +13,7 @@ require __DIR__ . '/../extensions/Others/PaywarrStats/SiloClient.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/AdminOverview.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/BusinessOverview.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/PeopleStats.php';
+require __DIR__ . '/../extensions/Others/PaywarrStats/TitleKey.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/Concerns/People.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/Concerns/Wrapped.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/PaywarrStats.php';
@@ -582,6 +583,76 @@ test('outage: numbers with a source missing are kept 1 minute, so the page recov
     \Illuminate\Support\Facades\Cache::forget('paywarr-stats:v4:1');
     $down = $forUser(stats(['tracearr_url' => 'http://127.0.0.1:1']));
     same(['ok', ['Tracearr'], 60], [$down['state'], array_column($down['missing'], 'source'), \Illuminate\Support\Facades\Cache::$ttl['paywarr-stats:v4:1']], 'kept 1 minute');
+});
+
+test('titles: by ID first, then name and year; a name-only copy joins its one ID twin', function () {
+    $T = \Paymenter\Extensions\Others\PaywarrStats\TitleKey::class;
+    same('media:abc', $T::of('X', 2020, ['media' => 'ABC', 'tmdb' => 5]), 'Tracearr\'s media ID first');
+    same(['tvdb:7', 'tmdb:5', 'title:movie:dune|2021', 'title:show:dune|'], [$T::of('X', null, ['tvdb' => 7, 'tmdb' => 5]), $T::of('X', null, ['tmdb' => 5, 'tvdb' => 0]),
+        $T::of(' Dune ', 2021, [], 'movie'), $T::of('Dune', null, [], 'show')], 'then TVDB, TMDB; else the name, the year and the kind');
+    same(['media:s1', 'media:m1'], [$T::ofPlay(['media_type' => 'episode', 'show_title' => 'A', 'show_media_id' => 'S1', 'media_id' => 'E1']),
+        $T::ofPlay(['media_type' => 'movie', 'media_title' => 'B', 'media_id' => 'M1', 'tmdb_id' => 9])], 'an episode is its show, a movie itself');
+    $into = $T::fold([
+        'media:a' => ['title' => 'Glass Harbor', 'kind' => 'show'],
+        'title:show:glass harbor|' => ['title' => 'Glass Harbor', 'kind' => 'show'],
+        'media:o1' => ['title' => 'The Office', 'year' => 2001, 'kind' => 'show'],
+        'media:o2' => ['title' => 'The Office', 'year' => 2005, 'kind' => 'show'],
+        'title:show:the office|' => ['title' => 'The Office', 'kind' => 'show'],
+        'title:show:the office|2005' => ['title' => 'The Office', 'year' => 2005, 'kind' => 'show'],
+        'title:movie:glass harbor|' => ['title' => 'Glass Harbor', 'kind' => 'movie'],
+    ]);
+    same('media:a', $into['title:show:glass harbor|'], 'one twin: joined');
+    same('title:show:the office|', $into['title:show:the office|'], 'two of that name: stays apart');
+    same('media:o2', $into['title:show:the office|2005'], 'the year tells which');
+    same('title:movie:glass harbor|', $into['title:movie:glass harbor|'], 'a movie never joins a show');
+    same(['a' => 'The Office (2001)', 'b' => 'The Office (2005)', 'c' => 'Dune'], $T::names(['a' => ['title' => 'The Office', 'year' => 2001], 'b' => ['title' => 'The Office', 'year' => 2005], 'c' => ['title' => 'Dune', 'year' => 2021]]), 'a year only where the name is shared');
+});
+
+test('titles: My stats groups shows by Tracearr\'s IDs: one show under two names counts once, two of one name stay two', function () {
+    $play = fn (string $title, string $show, ?string $showId, string $at) => ['media_title' => $title, 'show_title' => $show, 'show_media_id' => $showId, 'media_type' => 'episode',
+        'season_number' => 1, 'episode_number' => 1, 'server_name' => 'Jellyfin', 'started_at' => $at, 'percent_complete' => 100, 'duration_ms' => 1800000, 'poster_url' => ''];
+    stub('/_test/set', [
+        'identities' => [identity('u-mette', [['jellyfin', 'mette']]), identity('u-mette-emby', [['emby', 'mette']])],
+        'stats' => ['u-mette' => ['windows' => windows(1, 1, 1, 1, 1, 1), 'top_genres' => []], 'u-mette-emby' => ['windows' => windows(1, 1, 1, 1, 1, 1), 'top_genres' => []]],
+        'history' => [
+            'u-mette' => [$play('Pilot', 'Andor', 'show-andor', '2026-11-10T20:00:00Z'), $play('Diversity Day', 'The Office', 'show-office-us', '2026-11-09T20:00:00Z'),
+                $play('Downsizing', 'The Office', 'show-office-uk', '2026-11-08T20:00:00Z')],
+            'u-mette-emby' => [$play('Kassa', 'Star Wars: Andor', 'show-andor', '2026-11-11T20:00:00Z')],
+        ],
+        'watched' => [
+            'u-mette' => ['movie' => [], 'show' => [
+                ['media_type' => 'show', 'media_id' => 'show-andor', 'title' => 'Andor', 'year' => 2022, 'tvdb_id' => 393189, 'plays' => 1, 'episodes_watched' => 1, 'episode_count' => 24, 'last_watched_day' => '2026-11-10', 'watched_state' => 'partial'],
+                ['media_type' => 'show', 'media_id' => 'show-office-us', 'title' => 'The Office', 'year' => 2005, 'plays' => 1, 'episodes_watched' => 1, 'episode_count' => 201, 'last_watched_day' => '2026-11-09', 'watched_state' => 'partial'],
+                ['media_type' => 'show', 'media_id' => 'show-office-uk', 'title' => 'The Office', 'year' => 2001, 'plays' => 1, 'episodes_watched' => 1, 'episode_count' => 14, 'last_watched_day' => '2026-11-08', 'watched_state' => 'partial'],
+            ]],
+            'u-mette-emby' => ['movie' => [], 'show' => [
+                ['media_type' => 'show', 'media_id' => 'show-andor', 'title' => 'Star Wars: Andor', 'year' => 2022, 'plays' => 1, 'episodes_watched' => 2, 'episode_count' => 24, 'last_watched_day' => '2026-11-11', 'watched_state' => 'partial'],
+            ]],
+        ],
+    ]);
+    $stats = stats()->statsFor([['type' => 'jellyfin', 'username' => 'mette'], ['type' => 'emby', 'username' => 'mette']]);
+    $shows = array_column($stats['shows'], null, 'title');
+    same(['Andor', 'The Office (2001)', 'The Office (2005)'], array_values(array_intersect(['Andor', 'Star Wars: Andor', 'The Office (2001)', 'The Office (2005)', 'The Office'], array_keys($shows))), 'Andor once, the two Offices with their years');
+    same([2, 2, 24], [$shows['Andor']['plays'], $shows['Andor']['watched'], $shows['Andor']['episodes']], 'Andor: both servers\' plays, the furthest progress');
+    same(3, count(array_filter($stats['recent'], fn ($p) => $p['show'] !== '')), 'recently watched: Andor once, each Office once');
+    same(4, $stats['episodes_watched'], 'episodes: 2 of Andor (the furthest, not 1 + 2), 1 + 1 of the Offices');
+});
+
+test('titles: the admin pages count a show by its ID, and Silo\'s copy of it with it', function () {
+    $now = time();
+    $mk = fn (string $title, ?string $key, string $type = 'episode', ?int $year = null, string $source = 'jellyfin') => ['who' => 1, 'username' => 'u', 'server' => 'S', 'server_type' => $source, 'title' => $title, 'key' => $key, 'year' => $year, 'episode' => null, 'type' => $type,
+        'ms' => 3600000, 'started' => $now - 3600, 'stopped' => $now, 'watched' => true, 'app' => '', 'device' => '', 'platform' => '', 'transcode' => null, 'genres' => [], 'profile' => ''];
+    $plays = [
+        $mk('Andor', 'media:andor'), $mk('Star Wars: Andor', 'media:andor'), $mk('Andor', 'title:show:andor|', 'episode', null, 'silo'),
+        $mk('The Office', 'media:office-us'), $mk('The Office', 'media:office-uk'),
+        $mk('Dune', 'media:dune-2021', 'movie', 2021), $mk('Dune', 'media:dune-1984', 'movie', 1984),
+    ];
+    $customers = [['id' => 1, 'name' => 'Mette', 'email' => 'm@example.com', 'status' => 'active']];
+    $top = (new \Paymenter\Extensions\Others\PaywarrStats\PeopleStats($plays, $customers, $now))->customer(1)['titles'] ?? null;
+    ok(is_array($top), 'the customer\'s titles: ' . json_encode(array_keys((new \Paymenter\Extensions\Others\PaywarrStats\PeopleStats($plays, $customers, $now))->customer(1) ?? [])));
+    $by = array_map(fn ($t) => $t['title'] . ':' . $t['plays'], $top);
+    sort($by);
+    same(['Andor:3', 'Dune (1984):1', 'Dune (2021):1', 'The Office:1', 'The Office:1'], $by, 'Andor 3 times (two names, and Silo\'s), the Offices and Dunes apart');
 });
 
 test('silo: without Silo set up, a Silo customer sees "nothing yet", not an error', function () {
