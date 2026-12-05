@@ -743,7 +743,8 @@ test('stats: boot adds "My stats" for subscribers and "Stats overview" for staff
     same([['web', 'auth'], ['web', 'auth', 'throttle:240,1'], ['number' => '[0-9]+']], [$routes[2]->middleware, $routes[3]->middleware, $routes[3]->wheres], 'the overview: logged in; staff checked in the page');
 });
 
-test('stats: every text has a Danish translation', function () {
+// New texts may stay English (CLAUDE.md: the owner stopped adding Danish); a Danish line must still be in use.
+test('stats: every Danish translation is still in use', function () {
     $code = file_get_contents(__DIR__ . '/../extensions/Others/PaywarrStats/PaywarrStats.php');
     foreach (glob(__DIR__ . '/../extensions/Others/PaywarrStats/Concerns/*.php') as $file) {
         $code .= file_get_contents($file);
@@ -751,7 +752,6 @@ test('stats: every text has a Danish translation', function () {
     preg_match_all('/self::t\(\s*\'((?:[^\'\\\\]|\\\\.)*)\'/', $code, $m);
     $used = array_unique(array_map(fn ($t) => strtr($t, ['\\\\' => '\\', "\\'" => "'"]), $m[1]));
     $danish = json_decode(file_get_contents(__DIR__ . '/../extensions/Others/PaywarrStats/lang/da.json'), true);
-    same([], array_values(array_diff($used, array_keys($danish))), 'missing in da.json');
     same([], array_values(array_diff(array_keys($danish), $used)), 'not used');
 });
 
@@ -1140,6 +1140,17 @@ test('Tautulli: posters only by a title ID, and the key never in an error', func
     ok(str_contains($errors[1], 'Could not reach Tautulli') && !str_contains($errors[1], 'tau_test'), 'unreachable: ' . $errors[1]);
 });
 
+test('Paywarr dashboard: the last 30 days as a card, Wrapped in season, nothing without plays', function () {
+    $stats = new PaywarrStats(['tracearr_url' => 'x']);
+    $ok = ['state' => 'ok', 'windows' => ['last_30' => ['plays' => 12, 'watch_time_ms' => 9 * 3600000]], 'insights' => ['current_streak' => 4], 'shows' => [['title' => 'Glass <Harbor>']]];
+    $html = $stats->dashboardCardHtml($ok, '/stats', true);
+    ok(str_contains($html, '>9<') && str_contains($html, '>12<') && str_contains($html, '🔥 4'), 'hours, plays and the streak');
+    ok(str_contains($html, 'Glass &lt;Harbor&gt;') && !str_contains($html, '<Harbor>'), 'titles escaped');
+    ok(str_contains($html, 'Your year, wrapped'), 'Wrapped in December and January');
+    ok(!str_contains($stats->dashboardCardHtml($ok, '/stats', false), 'wrapped'), 'not the rest of the year');
+    same('', $stats->dashboardCardHtml(['state' => 'ok', 'windows' => ['last_30' => ['plays' => 0, 'watch_time_ms' => 0]]], '/stats', true), 'no plays: no card');
+    same('', $stats->dashboardCardHtml(['state' => 'no_access'], '/stats', true), 'no access: no card');
+});
 test('admin: nothing is folded away; sections are always open', function () {
     $folded = [];
     $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(__DIR__ . '/../extensions/Others/PaywarrStats', FilesystemIterator::SKIP_DOTS));

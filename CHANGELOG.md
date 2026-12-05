@@ -3,6 +3,13 @@
 What changed in each version of Paywarr Stats. Each section is also the text
 of its release on GitHub (`.github/release-notes.sh` puts it there).
 
+## 1.17.0 (2026-12-05)
+
+- **On the customer's dashboard.** With Paywarr 2.20, the dashboard shows a
+  small "Your last 30 days" card: hours, plays, days in a row and the latest
+  show, with buttons to My stats and, in season, Your year. Nothing is shown
+  to a customer without plays. New texts are English only.
+
 ## 1.16.0 (2026-12-05)
 
 - **Tautulli for Plex.** When Paywarr 2.19's **Watch data** is Tautulli (and
