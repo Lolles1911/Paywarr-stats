@@ -23,7 +23,7 @@ use Throwable;
 #[ExtensionMeta(
     name: 'Paywarr Stats',
     description: 'Shows each customer their own watch statistics from Tracearr or Silo, on a page in the client area.',
-    version: '1.19.0',
+    version: '1.19.1',
     author: 'Paywarr',
     url: 'https://github.com/Lolles1911/Paywarr-stats',
 )]
@@ -810,12 +810,15 @@ class PaywarrStats extends Extension
                 if ($key !== 'wizarr_users' && !str_starts_with((string) $key, 'wizarr_users:')) {
                     continue;
                 }
+                // The media server's name Paywarr recorded for this subscription ("wizarr_server:<server>").
+                $server = trim((string) ($properties['wizarr_server' . substr((string) $key, strlen('wizarr_users'))] ?? ''));
                 foreach (array_filter(explode(',', (string) $value)) as $entry) {
                     [$id, $username, $type] = array_pad(explode(':', $entry, 3), 3, '');
                     $username = rawurldecode($username);
+                    $type = strtolower(rawurldecode($type));
                     if ($username !== '') {
-                        // The ID is the media server's own (Silo: the account ID); Tracearr matches by name.
-                        $accounts[strtolower(rawurldecode($type)) . '|' . strtolower($username)] = ['type' => strtolower(rawurldecode($type)), 'username' => $username, 'id' => $id];
+                        // The ID is Paywarr's own for the user (Silo: Silo's account ID); Tracearr matches by name and server.
+                        $accounts[$type . '|' . strtolower($server) . '|' . strtolower($username)] = ['type' => $type, 'username' => $username, 'id' => $id, 'server' => $server];
                     }
                 }
             }
@@ -824,30 +827,92 @@ class PaywarrStats extends Extension
         return array_values($accounts);
     }
 
+    /** How many of the customer's accounts the last matchIdentities() left out as ambiguous. */
+    public int $ambiguousAccounts = 0;
+
     /**
      * The Tracearr identities behind these accounts: same server type and
      * username (any type for records without one), accounts not removed.
+     * A Silo account matches on Silo's account ID when Tracearr has it. When
+     * Tracearr has that name on more servers than the customer has accounts
+     * with it, only the servers Paywarr named count; if that doesn't settle
+     * it, the account is left out rather than showing someone else's plays.
      *
+     * @param  ?callable(): array<string, string>  $serverNames  Tracearr server_id => name, asked only when needed
      * @return string[]
      */
-    public function matchIdentities(array $accounts, array $identities): array
+    public function matchIdentities(array $accounts, array $identities, ?callable $serverNames = null): array
     {
-        $ids = [];
+        $groups = [];
+        foreach ($accounts as $mine) {
+            $key = $mine['type'] . '|' . strtolower($mine['username']);
+            $groups[$key] ??= ['type' => $mine['type'], 'username' => $mine['username'], 'mine' => [], 'servers' => [], 'ids' => [], 'found' => []];
+            $groups[$key]['mine'][strtolower($mine['server'] ?? '') . '#' . ($mine['id'] ?? '')] = true;
+            if (($mine['server'] ?? '') !== '') {
+                $groups[$key]['servers'][strtolower($mine['server'])] = true;
+            }
+            if (($mine['id'] ?? '') !== '') {
+                $groups[$key]['ids'][(string) $mine['id']] = true;
+            }
+        }
         foreach ($identities as $identity) {
             foreach ($identity['accounts'] ?? [] as $account) {
                 if (!empty($account['removed_at'])) {
                     continue;
                 }
-                foreach ($accounts as $mine) {
-                    $sameType = $mine['type'] === '' || $mine['type'] === strtolower((string) ($account['server_type'] ?? ''));
-                    if ($sameType && strcasecmp((string) ($account['username'] ?? ''), $mine['username']) === 0) {
-                        $ids[(string) $identity['id']] = true;
+                foreach ($groups as $key => $group) {
+                    $sameType = $group['type'] === '' || $group['type'] === strtolower((string) ($account['server_type'] ?? ''));
+                    if ($sameType && strcasecmp((string) ($account['username'] ?? ''), $group['username']) === 0) {
+                        $groups[$key]['found'][] = ['identity' => (string) $identity['id'], 'server' => (string) ($account['server_id'] ?? ''),
+                            'external' => (string) ($account['external_user_id'] ?? '')];
                     }
                 }
             }
         }
 
+        $names = null;
+        $this->ambiguousAccounts = 0;
+        $ids = [];
+        foreach ($groups as $group) {
+            $found = $group['found'];
+            if ($group['type'] === 'silo' && $group['ids']) {
+                $exact = array_values(array_filter($found, fn ($f) => isset($group['ids'][$f['external']])));
+                $found = $exact ?: $found;
+            }
+            if (count(array_unique(array_column($found, 'server'))) > count($group['mine'])) {
+                try {
+                    $names ??= $serverNames !== null ? $serverNames() : [];
+                } catch (Throwable $e) {
+                    $names = [];
+                }
+                $named = array_values(array_filter($found, fn ($f) => isset($group['servers'][strtolower((string) ($names[$f['server']] ?? ''))])));
+                if (!$named || count(array_unique(array_column($named, 'server'))) > count($group['mine'])) {
+                    $this->ambiguousAccounts++;
+
+                    continue;
+                }
+                $found = $named;
+            }
+            foreach ($found as $f) {
+                $ids[$f['identity']] = true;
+            }
+        }
+        if ($this->ambiguousAccounts > 0) {
+            Log::info('Paywarr Stats: ' . $this->ambiguousAccounts . ' media account(s) have the same name on more servers in Tracearr than the customer has; left out. Name the servers in Tracearr as in Paywarr to match them.');
+        }
+
         return array_keys($ids);
+    }
+
+    /** Tracearr's servers: server_id => name. */
+    private function tracearrServerNames(): array
+    {
+        $names = [];
+        foreach ($this->client()->servers() as $server) {
+            $names[(string) ($server['server_id'] ?? '')] = (string) ($server['server_name'] ?? '');
+        }
+
+        return $names;
     }
 
     /**
@@ -865,7 +930,7 @@ class PaywarrStats extends Extension
         $others = $viaTracearr ? $accounts : array_values(array_filter($accounts, fn ($account) => $account['type'] !== 'silo'));
         $parts = [];
         if ($others && $this->watchConfigured()) {
-            $ids = $this->matchIdentities($others, $this->client()->users());
+            $ids = $this->matchIdentities($others, $this->client()->users(), $this->tracearrServerNames(...));
             if ($ids) {
                 $parts[] = $this->tracearrPart($ids);
             }

@@ -139,9 +139,16 @@ namespace Illuminate\Support\Facades {
     {
         public static array $warnings = [];
 
+        public static array $infos = [];
+
         public static function warning(string $message): void
         {
             self::$warnings[] = $message;
+        }
+
+        public static function info(string $message): void
+        {
+            self::$infos[] = $message;
         }
     }
 
