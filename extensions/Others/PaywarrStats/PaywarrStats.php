@@ -23,7 +23,7 @@ use Throwable;
 #[ExtensionMeta(
     name: 'Paywarr Stats',
     description: 'Shows each customer their own watch statistics from Tracearr or Silo, on a page in the client area.',
-    version: '1.15.1',
+    version: '1.16.0',
     author: 'Paywarr',
     url: 'https://github.com/Lolles1911/Paywarr-stats',
 )]
@@ -41,7 +41,7 @@ class PaywarrStats extends Extension
     /** "Nothing watched yet" and "no access yet" are kept this long. */
     private const EMPTY_CACHE_SECONDS = 60;
 
-    private ?TracearrClient $client = null;
+    private ?PlaySource $client = null;
 
     private ?SiloClient $silo = null;
 
@@ -54,7 +54,7 @@ class PaywarrStats extends Extension
                 'type' => 'text',
                 'required' => false,
                 'placeholder' => 'http://192.168.1.10:3000',
-                'description' => 'For Plex, Jellyfin and Emby. How Paymenter reaches Tracearr. Never shown to customers. Leave empty if you only use Silo.',
+                'description' => 'For Plex, Jellyfin and Emby. How Paymenter reaches Tracearr. Never shown to customers. Leave empty to use Paywarr\'s (Tracearr, or Tautulli when Paywarr -> Settings -> Connections -> Watch data says so), or if you only use Silo.',
             ],
             [
                 'name' => 'tracearr_api_key',
@@ -111,7 +111,11 @@ class PaywarrStats extends Extension
 
     private static ?array $paywarrTracearr = null;
 
-    /** Paywarr's Tracearr: Paywarr -> Settings (1.37+), else the first Wizarr server with it (1.26+). */
+    /**
+     * Paywarr's watch data: Tracearr's address and key, or (Paywarr 2.19+,
+     * "Watch data from" Tautulli) Tautulli's. From Paywarr -> Settings
+     * (1.37+), else the first Wizarr server with Tracearr (1.26+).
+     */
     private static function paywarrTracearr(): array
     {
         if (self::$paywarrTracearr !== null) {
@@ -121,8 +125,14 @@ class PaywarrStats extends Extension
             // Paywarr 1.37+: Tracearr is under Paywarr -> Settings.
             $paywarr = 'Paymenter\\Extensions\\Servers\\Wizarr\\Wizarr';
             if (class_exists($paywarr) && method_exists($paywarr, 'globalSettings') && ($global = $paywarr::globalSettings()) !== null) {
-                return self::$paywarrTracearr = trim((string) ($global['tracearr_url'] ?? '')) !== '' && trim((string) ($global['tracearr_api_key'] ?? '')) !== ''
+                $found = trim((string) ($global['tracearr_url'] ?? '')) !== '' && trim((string) ($global['tracearr_api_key'] ?? '')) !== ''
                     ? ['tracearr_url' => (string) $global['tracearr_url'], 'tracearr_api_key' => (string) $global['tracearr_api_key']] : [];
+                // Paywarr 2.19+: "Watch data from" Tautulli (Plex only).
+                if (($global['play_source'] ?? '') === 'tautulli') {
+                    $found = ['play_source' => 'tautulli', 'tautulli_url' => (string) ($global['tautulli_url'] ?? ''), 'tautulli_api_key' => (string) ($global['tautulli_api_key'] ?? '')];
+                }
+
+                return self::$paywarrTracearr = $found;
             }
             foreach (\App\Models\Server::where('extension', 'Wizarr')->with('settings')->get() as $server) {
                 $settings = \App\Helpers\ExtensionHelper::settingsToArray($server->settings);
@@ -234,7 +244,7 @@ class PaywarrStats extends Extension
             return $cached;
         }
         $overview = (new AdminOverview(
-            $this->configured('tracearr') ? $this->client() : null,
+            $this->watchConfigured() ? $this->client() : null,
             $this->siloDirect() ? $this->silo() : null,
             (string) (config('app.timezone') ?: 'UTC'),
         ))->gather($this->customerIndex());
@@ -474,7 +484,7 @@ class PaywarrStats extends Extension
 
         // Who watched since then: Tracearr by name, Silo per account.
         $watched = null;
-        if ($this->configured('tracearr')) {
+        if ($this->watchConfigured()) {
             try {
                 $watched = [];
                 foreach ($this->client()->history($since) as $play) {
@@ -769,7 +779,7 @@ class PaywarrStats extends Extension
         $silo = $viaTracearr ? [] : array_values(array_filter($accounts, fn ($account) => $account['type'] === 'silo'));
         $others = $viaTracearr ? $accounts : array_values(array_filter($accounts, fn ($account) => $account['type'] !== 'silo'));
         $parts = [];
-        if ($others && $this->configured('tracearr')) {
+        if ($others && $this->watchConfigured()) {
             $ids = $this->matchIdentities($others, $this->client()->users());
             if ($ids) {
                 $parts[] = $this->tracearrPart($ids);
@@ -1030,7 +1040,7 @@ class PaywarrStats extends Extension
             // Tracearr 3.3: the profile (Silo, tofa) when it isn't the account's main one.
             'profile' => trim((string) ($play['profile'] ?? '')),
             // Tracearr's own proxy path; served to the customer by number.
-            'poster_path' => str_starts_with((string) ($play['poster_url'] ?? ''), '/api/v1/images/proxy?') ? (string) $play['poster_url'] : '',
+            'poster_path' => self::isPosterPath((string) ($play['poster_url'] ?? '')) ? (string) $play['poster_url'] : '',
         ];
     }
 
@@ -1766,9 +1776,40 @@ class PaywarrStats extends Extension
         return trim(number_format($amount, 2, self::t('.'), self::t(',')) . ' ' . $currency);
     }
 
-    private function client(): TracearrClient
+    /** Tracearr, or Paywarr's Tautulli when Paywarr's "Watch data from" says Tautulli (and Stats has no Tracearr of its own). */
+    private function client(): PlaySource
     {
+        if ($this->watchKind() === 'tautulli') {
+            $paywarr = self::paywarrTracearr();
+
+            return $this->client ??= new TautulliClient((string) $paywarr['tautulli_url'], (string) $paywarr['tautulli_api_key']);
+        }
+
         return $this->client ??= new TracearrClient((string) $this->config('tracearr_url'), (string) $this->config('tracearr_api_key'));
+    }
+
+    /** 'tracearr', 'tautulli', or null when neither is set up. */
+    private function watchKind(): ?string
+    {
+        $own = trim((string) parent::config('tracearr_url')) !== '' && trim((string) parent::config('tracearr_api_key')) !== '';
+        $paywarr = self::paywarrTracearr();
+        if (!$own && ($paywarr['play_source'] ?? '') === 'tautulli') {
+            return trim((string) ($paywarr['tautulli_url'] ?? '')) !== '' && trim((string) ($paywarr['tautulli_api_key'] ?? '')) !== '' ? 'tautulli' : null;
+        }
+
+        return $this->configured('tracearr') ? 'tracearr' : null;
+    }
+
+    /** Whether plays can be read (Tracearr or Tautulli). */
+    private function watchConfigured(): bool
+    {
+        return $this->watchKind() !== null;
+    }
+
+    /** A poster path Tracearr or Tautulli gave. */
+    public static function isPosterPath(string $path): bool
+    {
+        return TracearrClient::isPosterPath($path) || TautulliClient::isPosterPath($path);
     }
 
     private function silo(): SiloClient
@@ -1789,7 +1830,7 @@ class PaywarrStats extends Extension
      */
     public function tracearrHasSilo(): bool
     {
-        if (!$this->configured('tracearr')) {
+        if ($this->watchKind() !== 'tracearr') {
             return false;
         }
         try {

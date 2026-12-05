@@ -57,7 +57,7 @@ trait People
         $owners = $this->accountOwners($services);
         $since = $now - self::PEOPLE_DAYS * PeopleStats::DAY;
         $plays = [];
-        if ($this->configured('tracearr')) {
+        if ($this->watchConfigured()) {
             try {
                 foreach ($this->client()->history($since, 20000) as $play) {
                     $plays[] = $this->peopleTracearrPlay($play, $owners);

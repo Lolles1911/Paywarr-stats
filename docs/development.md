@@ -15,7 +15,9 @@ Paymenter and Laravel in `tests/shims.php`. GitHub runs them on every push.
 | File | Contents |
 |---|---|
 | `extensions/Others/PaywarrStats/PaywarrStats.php` | The extension: settings, menu item, page, posters |
+| `extensions/Others/PaywarrStats/PlaySource.php` | What Paywarr Stats asks of the watch data, in Tracearr's field names |
 | `extensions/Others/PaywarrStats/TracearrClient.php` | The calls to Tracearr |
+| `extensions/Others/PaywarrStats/TautulliClient.php` | The same from Tautulli (Plex, Paywarr's choice); `tests/stub_tautulli.py` stands in for it |
 | `extensions/Others/PaywarrStats/SiloClient.php` | The calls to Silo |
 | `extensions/Others/PaywarrStats/AdminOverview.php` | The staff overview: gathers Silo and Tracearr, linked to customers |
 | `extensions/Others/PaywarrStats/BusinessOverview.php` | The staff overview's business part, from Paymenter's subscriptions and invoices |

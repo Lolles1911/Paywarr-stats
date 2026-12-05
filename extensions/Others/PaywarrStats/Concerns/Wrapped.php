@@ -46,7 +46,7 @@ trait Wrapped
             $viaTracearr = $this->tracearrHasSilo();
             $silo = $viaTracearr ? [] : array_values(array_filter($accounts, fn ($account) => $account['type'] === 'silo'));
             $others = $viaTracearr ? $accounts : array_values(array_filter($accounts, fn ($account) => $account['type'] !== 'silo'));
-            if ($others && $this->configured('tracearr')) {
+            if ($others && $this->watchConfigured()) {
                 foreach ($this->matchIdentities($others, $this->client()->users()) as $id) {
                     foreach ($this->client()->userHistory($id, 3000) as $play) {
                         $plays[] = $this->peopleTracearrPlay($play, []);
@@ -371,7 +371,7 @@ JS;
         };
         try {
             $plays = [];
-            if ($this->configured('tracearr')) {
+            if ($this->watchConfigured()) {
                 foreach ($this->client()->history(strtotime($year . '-01-01 00:00:00'), 50000) as $play) {
                     $plays[] = $this->peopleTracearrPlay($play, []);
                 }

@@ -3,6 +3,15 @@
 What changed in each version of Paywarr Stats. Each section is also the text
 of its release on GitHub (`.github/release-notes.sh` puts it there).
 
+## 1.16.0 (2026-12-05)
+
+- **Tautulli for Plex.** When Paywarr 2.19's **Watch data** is Tautulli (and
+  Paywarr Stats has no Tracearr of its own), My stats, Your year, the overview,
+  Trends and the inactivity reminder read Plex plays from Paywarr's Tautulli.
+  Tautulli has no genres or episode counts per show, so those stay empty.
+- Posters through Tautulli by the title's Plex ID only; the key is never in an
+  error. See [docs/how-it-works.md](docs/how-it-works.md#tautulli-instead-of-tracearr-plex).
+
 ## 1.15.1 (2026-12-04)
 
 - Nothing folded away in admin: **Latest plays** on a customer and **Watching
