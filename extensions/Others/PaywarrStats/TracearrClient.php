@@ -9,13 +9,23 @@ use Throwable;
  * Tracearr's public API v2 (/api/v2/public), read only. A key is made in
  * Tracearr under Settings and starts with "trr_pub_".
  */
-class TracearrClient
+class TracearrClient implements PlaySource
 {
     public function __construct(
         private string $baseUrl,
         private string $apiKey,
         private int $timeout = 10,
     ) {}
+
+    public function name(): string
+    {
+        return 'Tracearr';
+    }
+
+    public static function isPosterPath(string $path): bool
+    {
+        return str_starts_with($path, '/api/v1/images/proxy?');
+    }
 
     /**
      * Every Tracearr identity with its accounts on each media server.
@@ -140,7 +150,7 @@ class TracearrClient
      */
     public function poster(string $path): ?array
     {
-        if (!str_starts_with($path, '/api/v1/images/proxy?')) {
+        if (!self::isPosterPath($path)) {
             return null;
         }
         try {

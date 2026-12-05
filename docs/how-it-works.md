@@ -42,6 +42,17 @@ Where the numbers come from, and what to do when they don't show.
 
 Not shown (yet): favourites. Tracearr records plays, not favourites.
 
+## Tautulli instead of Tracearr (Plex)
+
+When Paywarr's **Watch data** (Paywarr settings → Connections) is Tautulli, and
+Paywarr Stats has no Tracearr URL and key of its own, Paywarr Stats reads
+Plex plays from Paywarr's Tautulli: My stats, Your year, the overview, Trends
+and the inactivity reminder. Tautulli has no genres and no episode count per
+show, so those parts stay empty; "episodes seen" counts the episodes watched
+to the end. Posters come through Tautulli by the title's Plex ID only, and its
+key is never in an error or the browser. Jellyfin, Emby and Silo through
+Tracearr are not read then (Silo directly still is).
+
 ## Troubleshooting
 
 **Check one customer**, step by step: the settings, the media server users
@@ -62,6 +73,7 @@ grep -h "Paywarr Stats" /opt/paymenter/storage/logs/laravel-$(date +%F).log | ta
 | Message | Fix |
 |---|---|
 | `Tracearr rejected the API key` | Make a new key in Tracearr (Settings → Data & API → API) and paste it again |
+| `Tautulli rejected the API key` / `Could not reach Tautulli` | Check Tautulli's URL and key in Paywarr settings → Connections (Tautulli → Settings → Web Interface → API) |
 | `Could not reach Tracearr at …` | Check the internal URL: IP and port, reachable from the Paymenter machine |
 | `Silo rejected the API key` / `Could not reach Silo at …` | The same for Silo: a key from Admin → API Keys, and Silo's own port (not 8096) |
 | `Silo refused … (403)` | The key must belong to an admin account, with full access or `admin:monitor:read` |

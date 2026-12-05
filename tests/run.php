@@ -6,7 +6,9 @@
 
 require __DIR__ . '/shims.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/TracearrException.php';
+require __DIR__ . '/../extensions/Others/PaywarrStats/PlaySource.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/TracearrClient.php';
+require __DIR__ . '/../extensions/Others/PaywarrStats/TautulliClient.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/SiloClient.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/AdminOverview.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/BusinessOverview.php';
@@ -1074,6 +1076,68 @@ test('Tracearr: Paywarr\'s address and key are used when Paywarr Stats has none'
     $stats = new PaywarrStats(['silo_url' => 'x']);
     same(null, $stats->config('tracearr_url'), 'neither has one (no Paywarr here)');
     same('mine', (new PaywarrStats(['tracearr_url' => 'mine']))->config('tracearr_url'), 'its own first');
+});
+
+/** Paywarr's shop-wide settings, as Paywarr 2.19 keeps them (a stand-in for its Wizarr class). */
+function paywarrSettings(?array $settings): void
+{
+    if (!class_exists('Paymenter\Extensions\Servers\Wizarr\Wizarr')) {
+        eval('namespace Paymenter\Extensions\Servers\Wizarr; class Wizarr { public static ?array $settings = null; public static function globalSettings(): ?array { return self::$settings; } }');
+    }
+    \Paymenter\Extensions\Servers\Wizarr\Wizarr::$settings = $settings;
+    (new ReflectionProperty(PaywarrStats::class, 'paywarrTracearr'))->setValue(null, null);
+}
+
+test('Tautulli: used when Paywarr\'s "Watch data from" says Tautulli and Paywarr Stats has no Tracearr of its own', function () {
+    global $STUB;
+    $now = time();
+    stub('/_test/tautulli', ['users' => [['user_id' => 7, 'username' => 'mette', 'is_active' => 1], ['user_id' => 8, 'username' => 'gone', 'is_active' => 0]], 'history' => [
+        ['user_id' => 7, 'user' => 'mette', 'media_type' => 'episode', 'title' => 'Pilot', 'grandparent_title' => 'The Show', 'rating_key' => 101, 'grandparent_rating_key' => 100,
+            'parent_media_index' => 1, 'media_index' => 1, 'started' => $now - 3600, 'play_duration' => 1500, 'percent_complete' => 96, 'watched_status' => 1, 'player' => 'Living Room', 'product' => 'Plex for LG'],
+        ['user_id' => 7, 'user' => 'mette', 'media_type' => 'episode', 'title' => 'Two', 'grandparent_title' => 'The Show', 'rating_key' => 102, 'grandparent_rating_key' => 100,
+            'started' => $now - 7200, 'play_duration' => 600, 'percent_complete' => 40, 'watched_status' => 0],
+        ['user_id' => 7, 'user' => 'mette', 'media_type' => 'movie', 'title' => 'Film', 'year' => 2024, 'rating_key' => 42, 'started' => $now - 10 * 86400, 'play_duration' => 6000, 'watched_status' => 1],
+        ['user_id' => 9, 'user' => 'bo', 'media_type' => 'movie', 'title' => 'Other', 'rating_key' => 43, 'started' => $now - 3000, 'play_duration' => 6000, 'watched_status' => 1],
+    ]]);
+    paywarrSettings(['tracearr_url' => $STUB, 'tracearr_api_key' => 'trr_pub_test', 'play_source' => 'tautulli', 'tautulli_url' => $STUB . '/tautulli', 'tautulli_api_key' => 'tau_test']);
+    $stats = new PaywarrStats([]);
+    same(null, $stats->config('tracearr_url'), 'Paywarr chose Tautulli: its Tracearr is not used');
+    $mine = $stats->statsFor([['type' => 'plex', 'username' => 'mette']]);
+    same('ok', $mine['state'] ?? null, 'a Plex customer has stats through Tautulli');
+    same([2, 3], [$mine['windows']['last_7']['plays'], $mine['windows']['all_time']['plays']], 'plays per window');
+    same(['The Show', 2, 1, null], [$mine['shows'][0]['title'], $mine['shows'][0]['plays'], $mine['shows'][0]['watched'], $mine['shows'][0]['episodes']], 'the show: plays, episodes seen (no total in Tautulli)');
+    same(1, $mine['movies_watched'], 'movies watched');
+    same(['Pilot', 'The Show', 1, 1, 'Living Room'], [$mine['recent'][0]['title'], $mine['recent'][0]['show'], $mine['recent'][0]['season'], $mine['recent'][0]['episode'], $mine['recent'][0]['device']], 'the latest play');
+    same(['state' => 'no_data'], $stats->statsFor([['type' => 'plex', 'username' => 'gone']]), 'a removed user: nothing');
+    $plays = (new \Paymenter\Extensions\Others\PaywarrStats\TautulliClient($STUB . '/tautulli', 'tau_test'))->history($now - 86400);
+    same([3, 'Home Plex', 'tautulli:43', 'tautulli:100'], [count($plays), $plays[0]['server_name'], $plays[0]['poster_url'], $plays[1]['poster_url']], 'everyone\'s plays of the day, newest first, with the server and posters (an episode: its show)');
+
+    $own = new PaywarrStats(['tracearr_url' => $STUB, 'tracearr_api_key' => 'trr_pub_test']);
+    same('no_data', $own->statsFor([['type' => 'plex', 'username' => 'mette']])['state'], 'its own Tracearr first');
+    paywarrSettings(['tracearr_url' => $STUB, 'tracearr_api_key' => 'trr_pub_test']);
+    same($STUB, (new PaywarrStats([]))->config('tracearr_url'), 'Paywarr on Tracearr: its Tracearr, as before');
+    paywarrSettings(null);
+});
+
+test('Tautulli: posters only by a title ID, and the key never in an error', function () {
+    global $STUB;
+    $client = new \Paymenter\Extensions\Others\PaywarrStats\TautulliClient($STUB . '/tautulli', 'tau_test');
+    same('image/png', $client->poster('tautulli:42')['type'] ?? null, 'a poster');
+    foreach (['tautulli:7', 'tautulli:0', 'tautulli:4/2', '/api/v1/images/proxy?url=x'] as $bad) {
+        same(null, $client->poster($bad), 'nothing for ' . $bad);
+    }
+    ok(PaywarrStats::isPosterPath('tautulli:42') && PaywarrStats::isPosterPath('/api/v1/images/proxy?url=x') && !PaywarrStats::isPosterPath('silo:1'), 'both kinds of path are served');
+    $errors = [];
+    foreach ([[$STUB . '/tautulli', 'wrong-secret-key'], ['http://127.0.0.1:1', 'tau_test']] as [$url, $key]) {
+        try {
+            (new \Paymenter\Extensions\Others\PaywarrStats\TautulliClient($url, $key, 2))->users();
+            $errors[] = '';
+        } catch (TracearrException $e) {
+            $errors[] = $e->getMessage();
+        }
+    }
+    ok(str_contains($errors[0], 'rejected the API key') && !str_contains($errors[0], 'wrong-secret-key'), 'wrong key: ' . $errors[0]);
+    ok(str_contains($errors[1], 'Could not reach Tautulli') && !str_contains($errors[1], 'tau_test'), 'unreachable: ' . $errors[1]);
 });
 
 test('admin: nothing is folded away; sections are always open', function () {

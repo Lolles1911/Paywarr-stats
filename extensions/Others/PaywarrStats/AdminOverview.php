@@ -13,7 +13,7 @@ use Throwable;
 class AdminOverview
 {
     public function __construct(
-        private readonly ?TracearrClient $tracearr,
+        private readonly ?PlaySource $tracearr,
         private readonly ?SiloClient $silo,
         private readonly string $timezone = 'UTC',
     ) {}
@@ -94,7 +94,7 @@ class AdminOverview
 
         if ($this->tracearr) {
             $names = [];
-            $attempt('Tracearr', function () use (&$names, &$servers, $server) {
+            $attempt($this->tracearr->name(), function () use (&$names, &$servers, $server) {
                 foreach ($this->tracearr->servers() as $row) {
                     $name = (string) ($row['server_name'] ?? '');
                     if ($name === '') {
@@ -106,7 +106,7 @@ class AdminOverview
                     $servers[$name]['historical'] = !empty($row['historical']);
                 }
             });
-            $attempt('Tracearr', function () use (&$streams, &$servers, $server, $customers) {
+            $attempt($this->tracearr->name(), function () use (&$streams, &$servers, $server, $customers) {
                 foreach ($this->tracearr->streams() as $stream) {
                     $streams[] = $this->tracearrStream($stream, $customers);
                     $name = (string) ($stream['server_name'] ?? '');
@@ -116,7 +116,7 @@ class AdminOverview
                     }
                 }
             });
-            $attempt('Tracearr', function () use (&$titles, &$people, &$days, &$servers, $server, $customers, $now) {
+            $attempt($this->tracearr->name(), function () use (&$titles, &$people, &$days, &$servers, $server, $customers, $now) {
                 foreach ($this->tracearr->history($now - 30 * 86400) as $play) {
                     $name = (string) ($play['server_name'] ?? '');
                     $type = strtolower((string) ($play['server_type'] ?? ''));
@@ -143,10 +143,10 @@ class AdminOverview
                     $title = $show !== '' ? $show : (string) ($play['media_title'] ?? '') . (($play['media_type'] ?? '') === 'movie' && !empty($play['year']) ? ' (' . $play['year'] . ')' : '');
                     $poster = (string) ($play['poster_url'] ?? '');
                     $this->addTitle($titles, $title, $show !== '' ? 'show' : (string) ($play['media_type'] ?? ''), 1, $ms,
-                        str_starts_with($poster, '/api/v1/images/proxy?') ? $poster : '', $name, $who['name'] ?? $username);
+                        PaywarrStats::isPosterPath($poster) ? $poster : '', $name, $who['name'] ?? $username);
                 }
             });
-            $attempt('Tracearr', function () use (&$servers, $names, $customers) {
+            $attempt($this->tracearr->name(), function () use (&$servers, $names, $customers) {
                 foreach ($this->tracearr->users() as $identity) {
                     foreach ($identity['accounts'] ?? [] as $account) {
                         $name = $names[(string) ($account['server_id'] ?? '')] ?? null;
@@ -276,7 +276,7 @@ class AdminOverview
             'device' => trim((string) ($stream['device'] ?? '')) ?: trim((string) ($stream['player'] ?? '')) ?: trim((string) ($stream['platform'] ?? '')),
             'paused' => ($stream['state'] ?? '') === 'paused',
             'progress' => $duration > 0 ? (int) round(100 * min(1, (float) ($stream['progress_ms'] ?? 0) / $duration)) : null,
-            'poster_path' => str_starts_with($poster, '/api/v1/images/proxy?') ? $poster : '',
+            'poster_path' => PaywarrStats::isPosterPath($poster) ? $poster : '',
         ];
     }
 

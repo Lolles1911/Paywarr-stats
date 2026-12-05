@@ -13,6 +13,8 @@ its fixtures): /api/v2/admin/users/:id/watch-summary, /api/v2/admin/playback-his
 profiles and the catalog answer 403. Posters: a signed Silo route
 (/silo/img/...) or object storage (/s3/...).
 
+Tautulli's API v2 is under /tautulli/api/v2 (stub_tautulli.py).
+
 Endpoints under /_test/ are not part of Tracearr; they let the tests set the
 data and read what was asked.
 """
@@ -21,6 +23,8 @@ import json
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
+
+import stub_tautulli
 
 
 def fresh_state() -> dict:
@@ -75,6 +79,15 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/_test/clear-requests":
             STATE["requests"] = []
             return self.send_json(200, {"ok": True})
+
+        if path == "/_test/tautulli":
+            STATE.setdefault("tautulli", stub_tautulli.fresh()).update(body)
+            return self.send_json(200, STATE["tautulli"])
+        if path == "/tautulli/api/v2":
+            status, payload, extra = stub_tautulli.handle(STATE, query)
+            if isinstance(payload, bytes):
+                return self.send_raw(status, extra.get("Content-Type", "application/octet-stream"), payload)
+            return self.send_json(status, payload)
 
         if path == "/api/v1/images/proxy":
             image = query.get("url", "")
