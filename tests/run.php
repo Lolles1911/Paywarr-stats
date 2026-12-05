@@ -17,6 +17,7 @@ require __DIR__ . '/../extensions/Others/PaywarrStats/TitleKey.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/Concerns/People.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/Concerns/Wrapped.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/Concerns/AccountCheck.php';
+require __DIR__ . '/../extensions/Others/PaywarrStats/Concerns/History.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/PaywarrStats.php';
 
 use Paymenter\Extensions\Others\PaywarrStats\PaywarrStats;
@@ -256,6 +257,8 @@ test('stats: an identity Tracearr shares with someone else gives only the custom
     same(['Anna\'s film', 'Older film'], array_column($stats['recent'], 'title'), 'bob\'s play and one without its account left out');
     ok(str_contains(stats()->pageHtml($stats, '/stats/poster/'), 'counted from your latest plays only'), 'the page says so');
     ok(!str_contains(json_encode($stats), 'Bob'), 'nothing of bob\'s anywhere');
+    $history = stats()->historyFor([['type' => 'jellyfin', 'username' => 'anna', 'id' => '1', 'server' => 'Jelly A', 'remote' => 'guid-a']]);
+    same(['Anna\'s film', 'Older film'], array_column($history['plays'], 'title'), 'the full history: hers only too');
 });
 
 test('admin data: the media server\'s own ID ties a play to its customer before any name', function () {
@@ -646,6 +649,68 @@ test('account check: Silo asked directly; a source that is down is a problem, an
     ok(!str_contains($all, $key) && !str_contains($all, 'sa_full'), 'no key in any line: ' . $all);
     ok((bool) preg_grep('/^fail Tracearr: Could not reach Tracearr at http:\/\/127\.0\.0\.1:1\/\*\*\*/', $down['Media servers']), 'Tracearr unreachable is a problem: ' . json_encode($down['Media servers']));
     ok(str_starts_with($down['My stats'][0], 'fail My stats: ') && str_contains($down['My stats'][0], 'Tracearr could not be reached'), 'the page without Tracearr: ' . $down['My stats'][0]);
+});
+
+test('history: every play of the customer\'s own accounts, newest first; never someone else\'s', function () {
+    tracearrWithCustomers();
+    siloWithCustomers();
+    $accounts = [['type' => 'jellyfin', 'username' => 'mette', 'id' => '1'], ['type' => 'emby', 'username' => 'mette', 'id' => '2'], ['type' => 'silo', 'username' => 'anna', 'id' => '7']];
+    $history = siloStats()->historyFor($accounts);
+    same(['Episode 3', 'A Film', 'Arrival Point', 'Episode 2', 'Pilot', 'Episode 1', 'Half Film'], array_column($history['plays'], 'title'), 'Tracearr and Silo together, newest first');
+    ok(str_contains(siloStats()->pageHtml(siloStats()->statsFor($accounts), '/stats/poster/', '', null, 7, '/stats'), 'href="/stats/history"'), 'My stats links to it ("See all")');
+    same([[], false], [$history['missing'], $history['cut']], 'all read');
+    $all = json_encode($history['plays']);
+    ok(!str_contains($all, 'Ole') && !str_contains($all, 'Secret of 8'), 'nobody else\'s plays');
+    ok(!str_contains($all, 'poster') && !str_contains($all, 'evil.example.com'), 'no poster addresses kept');
+    same(['episode', 'movie'], [$history['plays'][0]['type'], $history['plays'][1]['type']], 'episodes and movies told apart');
+    $asked = array_map(fn ($r) => $r['path'] . ' ' . ($r['query']['user_id'] ?? ''), state()['requests']);
+    ok(!array_filter($asked, fn ($p) => str_contains($p, 'u-ole') || str_ends_with($p, ' 8')), 'never asked about another customer: ' . json_encode($asked));
+
+    // Silo down: Tracearr's plays and Silo named; everything down: the error.
+    $down = siloStats(['silo_url' => 'http://127.0.0.1:1'])->historyFor($accounts);
+    same([['Silo'], ['A Film', 'Pilot']], [$down['missing'], array_column($down['plays'], 'title')], 'Silo down: the rest shown');
+    try {
+        stats(['tracearr_url' => 'http://127.0.0.1:1'])->historyFor([$accounts[0]]);
+        $message = null;
+    } catch (TracearrException $e) {
+        $message = $e->getMessage();
+    }
+    ok(str_contains((string) $message, 'Could not reach Tracearr'), 'nothing read: the error, ' . $message);
+});
+
+test('history: search, period, server, movies or episodes and pages; anything not offered is ignored', function () {
+    $now = strtotime('2026-12-05 12:00');
+    $plays = [];
+    for ($i = 0; $i < 60; $i++) {
+        $plays[] = ['title' => 'Episode ' . $i, 'show' => $i % 2 ? 'Glass Harbor' : 'Andor', 'season' => 1, 'episode' => $i, 'year' => null, 'type' => 'episode',
+            'server' => $i % 3 ? 'Jellyfin' : 'Silo', 'device' => 'TV', 'at' => $now - $i * 86400, 'percent' => 100, 'ms' => 1800000];
+    }
+    $plays[] = ['title' => '<script>alert(1)</script>', 'show' => '', 'season' => null, 'episode' => null, 'year' => 2024, 'type' => 'movie',
+        'server' => 'Emby', 'device' => '', 'at' => $now - 400 * 86400, 'percent' => 40, 'ms' => 3600000];
+    $history = ['plays' => $plays, 'missing' => [], 'cut' => false, 'at' => $now];
+    $view = fn (array $query) => stats()->historyView($history, $query, $now);
+
+    $all = $view([]);
+    same([61, 1, 3, 25, ['Emby', 'Jellyfin', 'Silo']], [$all['total'], $all['page'], $all['pages'], count($all['rows']), $all['servers']], 'all, 25 per page');
+    same(['Episode 50', 'Episode 59'], [$view(['page' => '3'])['rows'][0]['title'], $view(['page' => '3'])['rows'][9]['title']], 'page 3');
+    same(3, $view(['page' => '99'])['page'], 'past the end: the last page');
+    same(1, $view(['page' => ['x']])['page'], 'not a number: page 1');
+    same(30, $view(['q' => 'glass'])['total'], 'search, any case');
+    same(8, $view(['period' => '7'])['total'], 'last 7 days (today and 7 back)');
+    same(20, $view(['server' => 'Silo'])['total'], 'one server');
+    same([1, 60], [$view(['kind' => 'movie'])['total'], $view(['kind' => 'episode'])['total']], 'movies or episodes');
+    same(['q' => '', 'period' => 'all', 'server' => '', 'kind' => ''], $view(['period' => '5', 'server' => 'Plex', 'kind' => 'music', 'q' => ['a']])['filters'], 'values not offered are ignored');
+    same(100, mb_strlen($view(['q' => str_repeat('x', 500)])['filters']['q']), 'search cut at 100 characters');
+
+    $html = stats()->historyHtml($history, $view(['kind' => 'movie']), '/stats');
+    ok(!str_contains($html, '<script>alert') && str_contains($html, '&lt;script&gt;alert(1)&lt;/script&gt; (2024)'), 'titles escaped');
+    $html = stats()->historyHtml($history, $view(['q' => 'glass', 'page' => '1']), '/stats');
+    ok(str_contains($html, 'href="?q=glass&amp;page=2"') && !str_contains($html, 'rel="prev"'), 'the next page keeps the filters');
+    ok(str_contains($html, '1–25 of 30 plays') && str_contains($html, 'Page 1 of 2'), 'where you are');
+    ok(str_contains(stats()->historyHtml($history, $view(['q' => 'nothing like it']), '/stats'), 'No plays match these filters.'), 'nothing found');
+    $gone = stats()->historyHtml(['missing' => ['Silo'], 'cut' => true] + $history, $view([]), '/stats');
+    ok(str_contains($gone, 'Silo can&#039;t be reached right now, so its plays are missing here.') && str_contains($gone, 'latest 2,000 plays'), 'a source down and a cut history are said');
+    ok(str_contains(stats()->historyHtml(null, null, '/stats'), 'can&#039;t be loaded right now'), 'nothing to show');
 });
 
 test('titles: by ID first, then name and year; a name-only copy joins its one ID twin', function () {
@@ -1061,12 +1126,13 @@ test('stats: boot adds "My stats" for subscribers and "Stats overview" for staff
 
     $routes = \Illuminate\Support\Facades\Route::$routes;
     same([
-        'GET stats extensions.paywarr-stats', 'GET stats/poster/{number} extensions.paywarr-stats.poster',
+        'GET stats extensions.paywarr-stats', 'GET stats/history extensions.paywarr-stats.history', 'GET stats/poster/{number} extensions.paywarr-stats.poster',
         'GET stats/admin extensions.paywarr-stats.admin', 'GET stats/admin/poster/{number} extensions.paywarr-stats.admin.poster',
     ], array_map(fn ($r) => $r->method . ' ' . $r->uri . ' ' . $r->name, $routes), 'routes');
     same(['web', 'auth'], $routes[0]->middleware, 'logged-in customers only');
-    same([['web', 'auth', 'throttle:120,1'], ['number' => '[0-9]+']], [$routes[1]->middleware, $routes[1]->wheres], 'posters: logged in, throttled, by number only');
-    same([['web', 'auth'], ['web', 'auth', 'throttle:240,1'], ['number' => '[0-9]+']], [$routes[2]->middleware, $routes[3]->middleware, $routes[3]->wheres], 'the overview: logged in; staff checked in the page');
+    same(['web', 'auth', 'throttle:60,1'], $routes[1]->middleware, 'the history: logged in, throttled');
+    same([['web', 'auth', 'throttle:120,1'], ['number' => '[0-9]+']], [$routes[2]->middleware, $routes[2]->wheres], 'posters: logged in, throttled, by number only');
+    same([['web', 'auth'], ['web', 'auth', 'throttle:240,1'], ['number' => '[0-9]+']], [$routes[3]->middleware, $routes[4]->middleware, $routes[4]->wheres], 'the overview: logged in; staff checked in the page');
 });
 
 // New texts may stay English (CLAUDE.md: the owner stopped adding Danish); a Danish line must still be in use.
