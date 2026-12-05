@@ -168,19 +168,32 @@ class PeopleStats
         return $days;
     }
 
-    /** The most watched titles (a show counts its episodes together). */
+    /**
+     * The most watched titles (a show counts its episodes together): by ID
+     * where there is one, so the same show on two servers counts once and two
+     * of the same name don't (see TitleKey).
+     */
     private function titles(array $plays, int $count): array
     {
+        $known = [];
+        foreach ($plays as $play) {
+            $key = $play['key'] ?? TitleKey::of($play['title'], $play['year'] ?? null, [], $play['type'] === 'episode' ? 'show' : $play['type']);
+            $known[$key] ??= ['title' => $play['title'], 'year' => $play['year'] ?? null, 'kind' => $play['type'] === 'episode' ? 'show' : $play['type']];
+        }
+        $into = TitleKey::fold($known);
         $titles = [];
         foreach ($plays as $play) {
-            $key = $play['type'] . '|' . strtolower($play['title']);
-            $titles[$key] ??= ['title' => $play['title'], 'type' => $play['type'], 'plays' => 0, 'ms' => 0, 'viewers' => []];
+            $key = $into[$play['key'] ?? TitleKey::of($play['title'], $play['year'] ?? null, [], $play['type'] === 'episode' ? 'show' : $play['type'])];
+            $titles[$key] ??= ['title' => $known[$key]['title'], 'year' => $known[$key]['year'], 'type' => $play['type'], 'plays' => 0, 'ms' => 0, 'viewers' => []];
             $titles[$key]['plays']++;
             $titles[$key]['ms'] += $play['ms'];
             $titles[$key]['viewers'][$play['who'] ?? $play['username']] = true;
         }
-        foreach ($titles as &$title) {
+        $names = TitleKey::names($titles);
+        foreach ($titles as $key => &$title) {
             $title['viewers'] = count($title['viewers']);
+            $title['title'] = $names[$key];
+            unset($title['year']);
         }
         unset($title);
         uasort($titles, fn ($a, $b) => [$b['plays'], $b['ms']] <=> [$a['plays'], $a['ms']]);

@@ -3,6 +3,16 @@
 What changed in each version of Paywarr Stats. Each section is also the text
 of its release on GitHub (`.github/release-notes.sh` puts it there).
 
+## 1.25.0 (2026-12-05)
+
+- **Shows and movies by ID, not by name.** My stats, the admin pages' top
+  titles and the Stats overview group by Tracearr's own media ID (Tracearr ties
+  a title on all servers together by its TMDB, TVDB or IMDb ID; with Tautulli,
+  Plex's ID). A show under two names on two servers counts once; two shows of
+  the same name ("The Office" from 2001 and 2005) stay two and are shown with
+  their years. Silo's history has no such IDs, so a Silo title joins the one
+  title of the same name from Tracearr, when there is exactly one.
+
 ## 1.24.0 (2026-12-05)
 
 - **My stats says which days the patterns are from.** "When you watch" and

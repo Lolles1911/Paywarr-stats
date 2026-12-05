@@ -123,7 +123,7 @@ class TautulliClient implements PlaySource
             $day = substr((string) $play['started_at'], 0, 10);
             if ($type === 'show' && $play['media_type'] === 'episode' && $play['show_title'] !== '') {
                 $key = $play['grandparent_rating_key'] !== '' ? $play['grandparent_rating_key'] : strtolower($play['show_title']);
-                $titles[$key] ??= ['title' => $play['show_title'], 'plays' => 0, 'seen' => [], 'last_watched_day' => ''];
+                $titles[$key] ??= ['title' => $play['show_title'], 'plays' => 0, 'seen' => [], 'last_watched_day' => '', 'media_id' => $play['show_media_id']];
                 $titles[$key]['plays']++;
                 if ($play['watched']) {
                     $titles[$key]['seen'][$play['rating_key'] !== '' ? $play['rating_key'] : $play['media_title']] = true;
@@ -141,7 +141,7 @@ class TautulliClient implements PlaySource
         }
 
         return array_values(array_map(fn ($t) => isset($t['seen'])
-            ? ['title' => $t['title'], 'plays' => $t['plays'], 'episodes_watched' => count($t['seen']), 'episode_count' => null, 'last_watched_day' => $t['last_watched_day']]
+            ? ['title' => $t['title'], 'plays' => $t['plays'], 'episodes_watched' => count($t['seen']), 'episode_count' => null, 'last_watched_day' => $t['last_watched_day'], 'media_id' => $t['media_id']]
             : $t, $titles));
     }
 
@@ -259,6 +259,9 @@ class TautulliClient implements PlaySource
             'is_transcode' => isset($p['transcode_decision']) ? strtolower((string) $p['transcode_decision']) === 'transcode' : null,
             'rating_key' => (string) ($p['rating_key'] ?? ''),
             'grandparent_rating_key' => (string) ($p['grandparent_rating_key'] ?? ''),
+            // Plex's IDs where Tracearr has its own media IDs (one Plex server, so they are unique).
+            'media_id' => ($p['rating_key'] ?? '') !== '' ? 'plex-' . $p['rating_key'] : null,
+            'show_media_id' => $episode && ($p['grandparent_rating_key'] ?? '') !== '' ? 'plex-' . $p['grandparent_rating_key'] : null,
             'poster_url' => self::posterPath((string) ($episode ? ($p['grandparent_rating_key'] ?? '') : ($p['rating_key'] ?? ''))),
         ];
     }

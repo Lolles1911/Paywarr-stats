@@ -56,7 +56,14 @@ Where the numbers come from, and what to do when they don't show.
   and Silo's APIs have no daily totals per user, so there the streaks come from
   the same latest plays.
 - **A show on two servers** (Jellyfin and Emby) is shown once, with the
-  progress of the server where the customer got furthest.
+  progress of the server where the customer got furthest. Shows and movies are
+  told apart by ID, not by name: Tracearr's own media ID (Tracearr ties a title
+  on all servers together by its TMDB, TVDB or IMDb ID), Plex's with Tautulli.
+  So "Andor" and "Star Wars: Andor" count as one, and two shows of the same name
+  stay two, shown with their years ("The Office (2005)"). Silo's history has
+  no such IDs: a Silo title joins the title of the same name from Tracearr when
+  there is exactly one (and the years don't differ). The same goes for the top
+  titles on the admin pages and the Stats overview.
 - **A source down (Tracearr, Tautulli or Silo) or a wrong key:** each source is
   read on its own. The others are shown as usual, and the one that is down with
   its numbers from the last time it answered (kept 30 days), with a line saying
