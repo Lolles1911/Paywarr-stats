@@ -49,6 +49,12 @@ Where the numbers come from, and what to do when they don't show.
   SVG). Throttled to 120 a minute per customer.
 - **Patterns** (weekdays, time of day, devices, streaks) come from the
   customer's latest 200 plays per media server user, in Paymenter's time zone.
+  The page says which days those plays cover ("Mar 3 – Dec 5, 2026"), under
+  "When you watch" and at the bottom, and from when the streaks count. With
+  Tautulli the streaks use its daily totals for the last year
+  (`get_plays_by_date`), so a long streak further back is found too; Tracearr's
+  and Silo's APIs have no daily totals per user, so there the streaks come from
+  the same latest plays.
 - **A show on two servers** (Jellyfin and Emby) is shown once, with the
   progress of the server where the customer got furthest.
 - **A source down (Tracearr, Tautulli or Silo) or a wrong key:** each source is

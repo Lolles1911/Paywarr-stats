@@ -5,7 +5,7 @@ a wrong key answers "Invalid apikey". History is newest first, filtered by
 user_id and "after" (YYYY-MM-DD), paged by start and length.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 
 def fresh() -> dict:
@@ -51,6 +51,19 @@ def handle(state: dict, query: dict):
             inside = [r for r in rows if days == 0 or r["started"] >= now - days * 86400]
             out.append({"query_days": days, "total_plays": len(inside), "total_time": sum(int(r.get("play_duration", 0)) for r in inside)})
         return ok(out)
+    if cmd == "get_plays_by_date":
+        if not t.get("plays_by_date", True):
+            return 200, {"response": {"result": "error", "message": "Unknown command: get_plays_by_date", "data": {}}}, {}
+        # As plexpy/graphs.py get_total_plays_per_day: one date per day up to today, a series per library type and "Total".
+        days = int(query.get("time_range", "30") or 30)
+        today = datetime.now(timezone.utc).date()
+        dates = [(today - timedelta(days=d)).isoformat() for d in range(days - 1, -1, -1)]
+        rows = [r for r in t["history"] + t.get("old_history", []) if not query.get("user_id") or str(r.get("user_id")) == query["user_id"]]
+        def count(kind):
+            return [sum(1 for r in rows if r.get("media_type") == kind and datetime.fromtimestamp(r["started"], timezone.utc).date().isoformat() == d) for d in dates]
+        tv, movies = count("episode"), count("movie")
+        return ok({"categories": dates, "series": [{"name": "TV", "data": tv}, {"name": "Movies", "data": movies},
+                                                   {"name": "Total", "data": [a + b for a, b in zip(tv, movies)]}]})
     if cmd == "get_recently_added":
         rows = sorted(t["recent"], key=lambda r: int(r["added_at"]), reverse=True)
         if query.get("media_type"):

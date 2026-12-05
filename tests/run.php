@@ -638,7 +638,7 @@ test('stats: a first, short play reads well: "under 1 min", no "0 min a day", th
     ok(!str_contains($html, 'a day'), 'no daily average of nothing');
     ok(str_contains($html, 'Last watched') && str_contains($html, 'class="ps-hero-bg"'), 'the last thing watched, poster behind');
     ok(str_contains($html, 'When you watch'), 'a short play still counts in the patterns');
-    ok(str_contains($html, 'based on your latest play.'), 'one play, not "1 plays"');
+    ok(str_contains($html, 'based on your latest play, '), 'one play, not "1 plays"');
 });
 
 /* ---------- the administrators' overview ---------- */
@@ -1408,6 +1408,44 @@ test('Tautulli: used when Paywarr\'s "Watch data from" says Tautulli and Paywarr
     paywarrSettings(['tracearr_url' => $STUB, 'tracearr_api_key' => 'trr_pub_test']);
     same($STUB, (new PaywarrStats([]))->config('tracearr_url'), 'Paywarr on Tracearr: its Tracearr, as before');
     paywarrSettings(null);
+});
+
+test('patterns and streaks: the page says which days they are from; with Tautulli the streaks use a year of daily totals', function () {
+    global $STUB;
+    $now = time();
+    $play = fn (int $ago, string $title) => ['user_id' => 7, 'user' => 'mette', 'media_type' => 'movie', 'title' => $title, 'rating_key' => 40, 'started' => $now - $ago, 'play_duration' => 3000, 'watched_status' => 1];
+    // The latest plays: today and 20 days ago. Older, only in Tautulli's daily totals: 12 days in a row, 100 days ago.
+    $old = [];
+    for ($d = 0; $d < 12; $d++) {
+        $old[] = $play((100 + $d) * 86400, 'Old ' . $d);
+    }
+    stub('/_test/tautulli', ['users' => [['user_id' => 7, 'username' => 'mette', 'is_active' => 1]], 'history' => [$play(600, 'New'), $play(20 * 86400, 'Older')], 'old_history' => $old]);
+    paywarrSettings(['play_source' => 'tautulli', 'tautulli_url' => $STUB . '/tautulli', 'tautulli_api_key' => 'tau_test']);
+    $mine = (new PaywarrStats([]))->statsFor([['type' => 'plex', 'username' => 'mette']]);
+    $i = $mine['insights'];
+    same([gmdate('Y-m-d', $now - 20 * 86400), gmdate('Y-m-d', $now - 600)], [$i['from'], $i['to']], 'patterns: the days of the latest plays');
+    same([12, 1, gmdate('Y-m-d', $now - 364 * 86400)], [$i['longest_streak'], $i['current_streak'], $i['streak_from']], 'streaks: a year of daily totals');
+    $html = (new PaywarrStats([]))->pageHtml($mine);
+    $range = date('M j', $now - 20 * 86400) . ' – ' . date('M j, Y', $now - 600);
+    ok(str_contains($html, 'Patterns are based on your latest 2 plays, ' . $range . '.'), 'the footer: ' . $range);
+    ok(str_contains($html, 'Streaks count the days you watched since ' . date('M j, Y', $now - 364 * 86400) . '.'), 'and the streaks\' start');
+    ok(str_contains($html, 'Longest streak: 12 days'), 'the 12 days in the hero');
+    ok(substr_count($html, $range) === 2, 'the range also under "When you watch"');
+
+    // An older Tautulli without daily totals: the streaks from the latest plays, said so.
+    stub('/_test/tautulli', ['users' => [['user_id' => 7, 'username' => 'mette', 'is_active' => 1]], 'history' => [$play(600, 'New'), $play(20 * 86400, 'Older')], 'old_history' => $old, 'plays_by_date' => false]);
+    $i = (new PaywarrStats([]))->statsFor([['type' => 'plex', 'username' => 'mette']])['insights'];
+    same([1, gmdate('Y-m-d', $now - 20 * 86400)], [$i['longest_streak'], $i['streak_from']], 'streaks from the latest plays');
+    paywarrSettings(null);
+
+    // Tracearr has no daily totals per user: the latest plays, and a range of a year runs over the year.
+    $insights = stats()->insights([
+        ['started_at' => '2025-12-30T20:00:00Z', 'watched_ms' => 60000, 'device' => '', 'transcode' => null],
+        ['started_at' => '2026-01-02T20:00:00Z', 'watched_ms' => 60000, 'device' => '', 'transcode' => null],
+    ], strtotime('2026-01-03 12:00:00'));
+    same(['2025-12-30', '2026-01-02', '2025-12-30'], [$insights['from'], $insights['to'], $insights['streak_from']], 'from the plays');
+    ok(str_contains(stats()->pageHtml(['state' => 'ok', 'windows' => windows(0, 0, 0, 0, 0, 0), 'genres' => [], 'movies_watched' => 0, 'episodes_watched' => 0,
+        'shows' => [], 'recent' => [], 'posters' => [], 'insights' => $insights]), 'Dec 30, 2025 – Jan 2, 2026'), 'both years named');
 });
 
 test('Tautulli: posters only by a title ID, and the key never in an error', function () {
