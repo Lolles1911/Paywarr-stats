@@ -26,4 +26,30 @@ jobs:
       - name: Scripts parse
         run: |
           bash -n install.sh
-          for f in extensions/Others/PaywarrStats/*.php; do php -l "$f"; done
+          bash -n tests/run.sh
+          bash -n tests/integration/run.sh
+          node --check tests/integration/access.cjs
+          # Every PHP file, in all folders; fails if any doesn't parse.
+          find extensions tests -name '*.php' -print0 | xargs -0 -n1 php -l
+
+  # The extension in a real Paymenter (Paywarr's public image with this checkout
+  # mounted): routes, signing in, and who may open what.
+  paymenter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Playwright
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-package-lock playwright@1.49.1
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: In Paymenter
+        env:
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+        run: LOG="$RUNNER_TEMP/paymenter.log" bash tests/integration/run.sh
+
+      - name: Paymenter's output
+        if: failure()
+        run: tail -100 "$RUNNER_TEMP/paymenter.log" || true

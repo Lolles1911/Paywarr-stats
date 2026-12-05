@@ -3,12 +3,22 @@
 ## Tests
 
 ```bash
-tests/run.sh      # requires php 8.3+, python3, curl
+tests/run.sh                  # requires php 8.3+, python3, curl
+tests/integration/run.sh      # requires Docker, Node and Playwright with Chromium
 ```
 
 The scenarios run the extension against `tests/tracearr_stub.py`, written from
 Tracearr's source (public API v2 and the image proxy) and Silo's API contract, with small stand-ins for
-Paymenter and Laravel in `tests/shims.php`. GitHub runs them on every push.
+Paymenter and Laravel in `tests/shims.php`.
+
+The integration test starts Paywarr's public image (a real Paymenter) with this
+checkout's extension mounted over the one it ships, and checks the routes,
+signing in, and who may open what: anonymous, a customer, staff with only one of
+the two permissions, staff with both, and the admin, by direct URL and by a
+Refresh after the role lost the permission. No media server is connected there;
+the numbers are the scenarios' job.
+
+GitHub runs both, and `php -l` on every PHP file, on every push.
 
 ## Files
 
@@ -31,6 +41,7 @@ Paymenter and Laravel in `tests/shims.php`. GitHub runs them on every push.
 | `install.sh` | Copies the extension into Paymenter |
 | `tools/stats-check.php` | Checks My stats for one customer, step by step |
 | `tests/` | Tracearr and Silo stub, stand-ins and scenarios |
+| `tests/integration/` | The test in a real Paymenter (`run.sh` sets it up, `access.cjs` signs in and opens the pages) |
 | `assets/` | Banner and the picture GitHub shows when the project is shared |
 
 [← Paywarr Stats](../README.md)
