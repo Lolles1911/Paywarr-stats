@@ -29,9 +29,7 @@ use Throwable;
 class StatsCustomers extends Page implements HasTable
 {
     use InteractsWithTable;
-    use StatsPage {
-        getNavigationItems as private bothGroups;
-    }
+    use StatsPage;
 
     protected static string|\BackedEnum|null $navigationIcon = 'ri-user-heart-line';
 
@@ -49,13 +47,13 @@ class StatsCustomers extends Page implements HasTable
     #[Url]
     public ?int $customer = null;
 
-    /** Also the Stats overview (the page with everyone's plays, in the client area) in "Paywarr Stats". */
+    /** Also the Stats overview (the page with everyone's plays, in the client area), first in the same group. */
     public static function getNavigationItems(): array
     {
-        $items = self::bothGroups();
+        $items = parent::getNavigationItems();
         try {
-            $items[] = NavigationItem::make('Stats overview')->key('paywarr-stats-overview')->group('Paywarr Stats')
-                ->icon('ri-dashboard-3-line')->sort(400)->url(route('extensions.paywarr-stats.admin'));
+            $items[] = NavigationItem::make('Stats overview')->key('paywarr-stats-overview')->group(static::getNavigationGroup())
+                ->icon('ri-dashboard-3-line')->sort((int) static::getNavigationSort() - 1)->url(route('extensions.paywarr-stats.admin'));
         } catch (Throwable $e) {
             // Without the route there is nothing to link to.
         }

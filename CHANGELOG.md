@@ -3,6 +3,13 @@
 What changed in each version of Paywarr Stats. Each section is also the text
 of its release on GitHub (`.github/release-notes.sh` puts it there).
 
+## 1.18.0 (2026-12-05)
+
+- **Once in the admin menu.** The admin pages (Stats overview, Viewing per
+  customer, Viewing per server, Rankings and trends) were in both "Paywarr:
+  Operations" and "Paywarr Stats". With Paywarr 2.22 they are only in
+  **Paywarr: Viewing**; with an older Paywarr, only in **Paywarr Stats**.
+
 ## 1.17.1 (2026-12-05)
 
 - **Fixed:** customers on Silo got no stats (My stats, "Your last 30 days" on

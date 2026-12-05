@@ -22,8 +22,8 @@ Switch it off with **Year in review** on the extension.
 
 ## Admin pages
 
-In Paymenter's admin, under **Paywarr Stats** (and in the **Paywarr** group
-too), for staff who may view services:
+In Paymenter's admin, under **Paywarr: Viewing** (with a Paywarr older than
+2.22: under **Paywarr Stats**), for staff who may view services:
 
 - **Viewing per customer:** one row per customer (everyone with a Paywarr
   subscription): subscription and media servers, status, plays and watch time
