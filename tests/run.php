@@ -1078,6 +1078,17 @@ test('Tracearr: Paywarr\'s address and key are used when Paywarr Stats has none'
     same('mine', (new PaywarrStats(['tracearr_url' => 'mine']))->config('tracearr_url'), 'its own first');
 });
 
+test('Silo: Paywarr\'s Silo server is used when Paywarr Stats has no address and key of its own', function () {
+    same(['silo_url' => 'http://silo:8090', 'silo_api_key' => 'sa_x'], PaywarrStats::siloFrom([
+        ['connection_type' => 'jellyfin', 'host' => 'http://jf', 'api_key' => 'k'],
+        ['connection_type' => 'silo', 'host' => ' http://silo:8090 ', 'api_key' => 'sa_x'],
+    ]), 'the first Silo server, saved with "Connection type"');
+    same(['silo_url' => 'http://old', 'silo_api_key' => 'k'], PaywarrStats::siloFrom([['backend' => 'silo', 'host' => 'http://old', 'api_key' => 'k']]), 'an older server (backend)');
+    same([], PaywarrStats::siloFrom([['connection_type' => 'silo', 'host' => 'http://silo', 'api_key' => ''], ['connection_type' => 'plex', 'backend' => 'silo', 'host' => 'h', 'api_key' => 'k']]), 'no key, or not Silo: none');
+    same('mine', (new PaywarrStats(['silo_url' => 'mine', 'silo_api_key' => 'k']))->config('silo_url'), 'its own first');
+    same('', (string) (new PaywarrStats(['silo_url' => 'mine']))->config('silo_api_key'), 'its own address without a key: never another server\'s key');
+});
+
 /** Paywarr's shop-wide settings, as Paywarr 2.19 keeps them (a stand-in for its Wizarr class). */
 function paywarrSettings(?array $settings): void
 {

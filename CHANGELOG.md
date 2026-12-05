@@ -3,6 +3,13 @@
 What changed in each version of Paywarr Stats. Each section is also the text
 of its release on GitHub (`.github/release-notes.sh` puts it there).
 
+## 1.17.1 (2026-12-05)
+
+- **Fixed:** customers on Silo got no stats (My stats, "Your last 30 days" on
+  the dashboard) unless Silo's address and key were filled in under Paywarr
+  Stats as well. With those fields empty, Paywarr's Silo server is used now,
+  as Tracearr already was.
+
 ## 1.17.0 (2026-12-05)
 
 - **On the customer's dashboard.** With Paywarr 2.20, the dashboard shows a

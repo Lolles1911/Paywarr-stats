@@ -23,7 +23,7 @@ use Throwable;
 #[ExtensionMeta(
     name: 'Paywarr Stats',
     description: 'Shows each customer their own watch statistics from Tracearr or Silo, on a page in the client area.',
-    version: '1.17.0',
+    version: '1.17.1',
     author: 'Paywarr',
     url: 'https://github.com/Lolles1911/Paywarr-stats',
 )]
@@ -70,7 +70,7 @@ class PaywarrStats extends Extension
                 'type' => 'text',
                 'required' => false,
                 'placeholder' => 'http://192.168.1.10:8090',
-                'description' => 'For customers on Silo (a Silo server in Paywarr). Silo records plays itself, so no Tracearr is needed for them. Leave empty without Silo.',
+                'description' => 'For customers on Silo (a Silo server in Paywarr). Silo records plays itself, so no Tracearr is needed for them. Leave empty to use Paywarr\'s Silo server, or without Silo.',
             ],
             [
                 'name' => 'silo_api_key',
@@ -78,7 +78,7 @@ class PaywarrStats extends Extension
                 'type' => 'password',
                 'required' => false,
                 'encrypted' => true,
-                'description' => 'Silo -> Admin -> API Keys (starts with "sa_"). Full access gives posters and genres; a key with only admin:monitor:read gives the rest. The Paywarr key can be reused.',
+                'description' => 'Silo -> Admin -> API Keys (starts with "sa_"). Full access gives posters and genres; a key with only admin:monitor:read gives the rest. Leave empty to use the key of Paywarr\'s Silo server.',
             ],
             [
                 'name' => 'remind_inactive_days',
@@ -104,6 +104,10 @@ class PaywarrStats extends Extension
         $value = parent::config($key);
         if (in_array($key, ['tracearr_url', 'tracearr_api_key'], true) && trim((string) $value) === '') {
             return self::paywarrTracearr()[$key] ?? $value;
+        }
+        // Silo: its own address and key, else Paywarr's Silo server (both from the same place).
+        if (in_array($key, ['silo_url', 'silo_api_key'], true) && trim((string) parent::config('silo_url')) === '' && trim((string) parent::config('silo_api_key')) === '') {
+            return self::paywarrSilo()[$key] ?? $value;
         }
 
         return $value;
@@ -145,6 +149,41 @@ class PaywarrStats extends Extension
         }
 
         return self::$paywarrTracearr = [];
+    }
+
+    private static ?array $paywarrSilo = null;
+
+    /** Paywarr's first Silo server: its internal address and API key, read in Paymenter only. */
+    private static function paywarrSilo(): array
+    {
+        if (self::$paywarrSilo !== null) {
+            return self::$paywarrSilo;
+        }
+        $servers = [];
+        try {
+            foreach (\App\Models\Server::where('extension', 'Wizarr')->with('settings')->orderBy('id')->get() as $server) {
+                $servers[] = \App\Helpers\ExtensionHelper::settingsToArray($server->settings);
+            }
+        } catch (Throwable $e) {
+            // Paywarr's servers can't be read: none then.
+        }
+
+        return self::$paywarrSilo = self::siloFrom($servers);
+    }
+
+    /** The first Silo server with an address and key, from Paywarr servers' settings. */
+    public static function siloFrom(iterable $servers): array
+    {
+        foreach ($servers as $settings) {
+            $silo = ($settings['connection_type'] ?? '') === 'silo' || (empty($settings['connection_type']) && ($settings['backend'] ?? '') === 'silo');
+            $url = trim((string) ($settings['host'] ?? ''));
+            $key = trim((string) ($settings['api_key'] ?? ''));
+            if ($silo && $url !== '' && $key !== '') {
+                return ['silo_url' => $url, 'silo_api_key' => $key];
+            }
+        }
+
+        return [];
     }
 
     public function boot()
