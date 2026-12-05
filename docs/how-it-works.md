@@ -84,6 +84,21 @@ Where the numbers come from, and what to do when they don't show.
   that is down is named and the rest shown. Only the customer's own plays,
   the same way as on My stats (also from an identity Tracearr shares with
   someone else). Throttled to 60 a minute per customer.
+- **Check my playback** (`/stats/playback`, linked at the top of My stats):
+  the customer starts something and presses **Check**. For each of their own
+  streams playing right now: *Direct play* or *Direct stream* (full
+  quality), *Almost direct* (only the sound is converted), *Converted* or
+  *Unknown*. It also gives the reasons the media server reports, in plain
+  words (subtitles drawn into the picture, the app's quality setting, a
+  picture or sound format the device can't play, a file type it doesn't
+  read), what to do about each, and the picture and sound formats with the
+  bitrate. When the server converts slower than real time, it says so. It
+  uses the same stream details as the Stats overview (Tracearr, Tautulli,
+  Silo), read fresh on every check, throttled to 20 a minute per customer.
+  Only the customer's own users: Silo by account ID, others by server type,
+  username and the server's name (a namesake on another server is never
+  shown). Nothing else of the stream (addresses, IDs) reaches the page. With
+  Paywarr, **Report a problem** is linked below.
 - **History:** Tracearr can import plays from before it was installed (e.g.
   from Jellyfin's Playback Reporting plugin or Tautulli); they show up here too.
 - **On the dashboard** (Paywarr 2.20 and later): a "Your last 30 days" card

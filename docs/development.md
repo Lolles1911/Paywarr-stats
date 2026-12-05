@@ -38,6 +38,8 @@ GitHub runs both, and `php -l` on every PHP file, on every push.
 | `extensions/Others/PaywarrStats/Concerns/People.php` | Gathers 60 days of plays from Tracearr and Silo and Paymenter's side of each customer |
 | `extensions/Others/PaywarrStats/Concerns/Wrapped.php` | The year in review: the section in My stats, the mails, the server's year |
 | `extensions/Others/PaywarrStats/Concerns/History.php` | "See all": the customer's plays with search, filters and pages (`/stats/history`) |
+| `extensions/Others/PaywarrStats/Concerns/Playback.php` | "Check my playback": the customer's own streams now, with advice (`/stats/playback`) |
+| `extensions/Others/PaywarrStats/PlaybackCheck.php` | Which streams are the customer's, and the advice for each (pure logic) |
 | `extensions/Others/PaywarrStats/Concerns/AccountCheck.php` | Checks My stats for one customer, step by step ("Check account" and `tools/stats-check.php`) |
 | `extensions/Others/PaywarrStats/Admin/Pages/` | The admin pages: Viewing per customer, Viewing per server, Rankings and trends |
 | `extensions/Others/PaywarrStats/Admin/StatsPage.php` | What the admin pages share: both menu groups, Refresh, bars and lists |

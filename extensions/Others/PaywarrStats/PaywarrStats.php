@@ -23,7 +23,7 @@ use Throwable;
 #[ExtensionMeta(
     name: 'Paywarr Stats',
     description: 'Shows each customer their own watch statistics from Tracearr or Silo, on a page in the client area.',
-    version: '1.27.0',
+    version: '1.28.0',
     author: 'Paywarr',
     url: 'https://github.com/Lolles1911/Paywarr-stats',
 )]
@@ -33,6 +33,7 @@ class PaywarrStats extends Extension
     use Concerns\Wrapped;
     use Concerns\AccountCheck;
     use Concerns\History;
+    use Concerns\Playback;
 
     /** Numbers are kept this long per customer, so page views do not hit Tracearr. */
     private const CACHE_SECONDS = 600;
@@ -1521,6 +1522,8 @@ class PaywarrStats extends Extension
             . file_get_contents(__DIR__ . '/resources/stats.css') . '</style>'
             . '<header class="ps-head ps-personal-head"><h1>' . $e(self::t('My stats')) . '</h1>'
             . ($name !== '' ? '<p class="ps-muted">' . $e(self::t('Hi :name, here is what you have been watching.', ['name' => $name])) . '</p>' : '')
+            . '<p class="ps-small" style="margin-top:.4rem"><a style="font-weight:600;color:hsl(var(--color-primary));text-decoration:none" href="' . $e(rtrim($pageUrl, '/') . '/playback') . '">'
+            . $e(self::t('Picture or sound not right? Check my playback')) . ' →</a></p>'
             . '</header>';
         if ($stats === null || ($stats['state'] ?? '') !== 'ok') {
             $message = match ($stats['state'] ?? null) {
