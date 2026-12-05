@@ -16,7 +16,8 @@ The integration test starts Paywarr's public image (a real Paymenter) with this
 checkout's extension mounted over the one it ships, and checks the routes,
 signing in, and who may open what: anonymous, a customer, staff with only one of
 the two permissions, staff with both, and the admin, by direct URL and by a
-Refresh after the role lost the permission. No media server is connected there;
+Refresh after the role lost the permission, and "Check account" on a
+customer's card. No media server is connected there;
 the numbers are the scenarios' job.
 
 GitHub runs both, and `php -l` on every PHP file, on every push.
@@ -36,12 +37,13 @@ GitHub runs both, and `php -l` on every PHP file, on every push.
 | `extensions/Others/PaywarrStats/PeopleStats.php` | The admin pages' numbers: per customer, per server, trends |
 | `extensions/Others/PaywarrStats/Concerns/People.php` | Gathers 60 days of plays from Tracearr and Silo and Paymenter's side of each customer |
 | `extensions/Others/PaywarrStats/Concerns/Wrapped.php` | The year in review: the section in My stats, the mails, the server's year |
+| `extensions/Others/PaywarrStats/Concerns/AccountCheck.php` | Checks My stats for one customer, step by step ("Check account" and `tools/stats-check.php`) |
 | `extensions/Others/PaywarrStats/Admin/Pages/` | The admin pages: Viewing per customer, Viewing per server, Rankings and trends |
 | `extensions/Others/PaywarrStats/Admin/StatsPage.php` | What the admin pages share: both menu groups, Refresh, bars and lists |
 | `extensions/Others/PaywarrStats/routes.php` | `/stats`, `/stats/admin` and their posters |
 | `extensions/Others/PaywarrStats/lang/da.json` | Danish |
 | `install.sh` | Copies the extension into Paymenter |
-| `tools/stats-check.php` | Checks My stats for one customer, step by step |
+| `tools/stats-check.php` | The account check on the server's command line |
 | `tests/` | Tracearr and Silo stub, stand-ins and scenarios |
 | `tests/integration/` | The test in a real Paymenter (`run.sh` sets it up, `access.cjs` signs in and opens the pages) |
 | `assets/` | Banner and the picture GitHub shows when the project is shared |

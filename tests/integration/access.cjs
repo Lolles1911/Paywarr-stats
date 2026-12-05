@@ -61,6 +61,28 @@ const refused = (status, url) => status === 404 || status === 403 || new URL(url
     await context.close();
   }
 
+  // A customer's card: "Check account" runs the account check and shows it on the card.
+  {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    page.on('response', (r) => { if (r.status() >= 500) errors.push(`check: ${r.status()} ${r.url()}`); });
+    await signIn(page, 'admin@example.com');
+    const id = tinker('echo \\App\\Models\\User::where("email", "customer@example.com")->value("id");');
+    await page.goto(`${base}/admin/paywarr-stats-customers?customer=${id}`, { waitUntil: 'networkidle' });
+    await page.getByRole('button', { name: 'Check account' }).first().click();
+    let text = '';
+    try {
+      await page.getByText('2. Subscriptions').waitFor({ timeout: 15000 });
+      text = await page.locator('main').innerText();
+    } catch (e) {
+      text = String(e);
+    }
+    const ok = text.includes('Account check') && text.includes('1. Settings') && text.includes('No active or suspended Paywarr subscription');
+    console.log(`${ok ? 'ok  ' : 'FAIL'} admin     Check account on a customer's card (no subscription here)`);
+    if (!ok) errors.push(`Check account showed: ${text.slice(0, 500)}`);
+    await context.close();
+  }
+
   // A role changed while the page is open: its next Livewire request (Refresh) is refused.
   {
     const context = await browser.newContext();

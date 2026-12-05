@@ -3,6 +3,16 @@
 What changed in each version of Paywarr Stats. Each section is also the text
 of its release on GitHub (`.github/release-notes.sh` puts it there).
 
+## 1.26.0 (2026-12-05)
+
+- **"Check account" on a customer's card.** Paywarr Stats → Viewing per
+  customer → a customer → "Check account" checks, step by step, what My stats
+  needs for them: the settings, the media server users Paywarr noted on their
+  subscriptions, whether Tracearr (or Tautulli) and Silo know them, and what
+  the page shows, with the problem named where there is one. No API key is
+  ever shown, also not inside an error. `tools/stats-check.php` runs the same
+  check (now also with Tautulli) and exits with 1 when a step found a problem.
+
 ## 1.25.1 (2026-12-05)
 
 - **A safer `install.sh`.** The new version is copied into a folder beside the

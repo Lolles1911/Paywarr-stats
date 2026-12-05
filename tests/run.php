@@ -16,6 +16,7 @@ require __DIR__ . '/../extensions/Others/PaywarrStats/PeopleStats.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/TitleKey.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/Concerns/People.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/Concerns/Wrapped.php';
+require __DIR__ . '/../extensions/Others/PaywarrStats/Concerns/AccountCheck.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/PaywarrStats.php';
 
 use Paymenter\Extensions\Others\PaywarrStats\PaywarrStats;
@@ -583,6 +584,68 @@ test('outage: numbers with a source missing are kept 1 minute, so the page recov
     \Illuminate\Support\Facades\Cache::forget('paywarr-stats:v4:1');
     $down = $forUser(stats(['tracearr_url' => 'http://127.0.0.1:1']));
     same(['ok', ['Tracearr'], 60], [$down['state'], array_column($down['missing'], 'source'), \Illuminate\Support\Facades\Cache::$ttl['paywarr-stats:v4:1']], 'kept 1 minute');
+});
+
+/** The account check as lines "<state> <text>", per step title. */
+function checkLines(PaywarrStats $stats, int $user): array
+{
+    $lines = [];
+    foreach ($stats->accountCheck((object) ['id' => $user]) as $step) {
+        $lines[$step['title']] = array_map(fn ($row) => $row['state'] . ' ' . $row['text'], $step['rows']);
+    }
+
+    return $lines;
+}
+
+test('account check: settings, the noted users, Tracearr and the page, and it asks afresh', function () {
+    global $STUB;
+    tracearrWithCustomers();
+    $subscription = fn (int $user, string $status, array $properties) => (object) ['id' => 40 + $user, 'user_id' => $user, 'status' => $status,
+        'product' => (object) ['name' => 'Gold', 'server' => (object) ['extension' => 'Wizarr', 'name' => 'Home', 'settings' => []]], 'properties' => new \App\Models\PropertyList($properties)];
+    \App\Models\Service::$rows = [
+        $subscription(1, 'active', ['wizarr_users:1' => '1:mette:jellyfin', 'wizarr_server:1' => 'Jellyfin']),
+        $subscription(1, 'cancelled', []),
+        $subscription(2, 'active', []),
+        $subscription(3, 'active', ['wizarr_users:1' => '9:nobody:jellyfin']),
+    ];
+    \Illuminate\Support\Facades\Cache::put('paywarr-stats:v4:1', ['state' => 'old'], 600);
+    $lines = checkLines(stats(), 1);
+    same(['Settings', 'Subscriptions', 'Media servers', 'My stats'], array_keys($lines), 'four steps');
+    same('ok Tracearr: set up (' . parse_url($STUB, PHP_URL_HOST) . ':' . parse_url($STUB, PHP_URL_PORT) . ')', $lines['Settings'][0], 'where it points: the host, not the whole address');
+    same(['ok Subscription #41 "Gold" (active, server "Home", Wizarr): mette (jellyfin)', 'info Subscription #41 "Gold" (cancelled, server "Home", Wizarr): no media server user noted yet'],
+        $lines['Subscriptions'], 'the users Paywarr noted; a cancelled one only noted');
+    same(['ok Tracearr: found (1 user)'], $lines['Media servers'], 'found in Tracearr');
+    ok(str_starts_with($lines['My stats'][0], 'ok My stats: 40 plays'), 'the page, read afresh: ' . $lines['My stats'][0]);
+    same(null, \Illuminate\Support\Facades\Cache::get('paywarr-stats:v4:1'), 'the kept numbers are forgotten');
+
+    $none = checkLines(stats(), 2);
+    same(['Settings', 'Subscriptions'], array_keys($none), 'no users noted: it stops there');
+    ok(str_starts_with($none['Subscriptions'][0], 'fail ') && str_contains($none['Subscriptions'][0], 'once the invitation is used'), 'an active one without users is the problem: ' . $none['Subscriptions'][0]);
+    same('fail No active or suspended Paywarr subscription, so My stats has nothing to show.', checkLines(stats(), 9)['Subscriptions'][0], 'no subscription');
+
+    $missing = checkLines(stats(), 3);
+    same(['fail Tracearr: none of these users found. Is the username the same there, and is the server added?'], $missing['Media servers'], 'not in Tracearr');
+    same('info My stats: nothing watched yet', $missing['My stats'][0], 'so nothing to show yet');
+});
+
+test('account check: Silo asked directly; a source that is down is a problem, and no API key is ever in a line', function () {
+    global $STUB;
+    tracearrWithCustomers();
+    siloWithCustomers();
+    $subscription = fn (int $user, array $properties) => (object) ['id' => 50 + $user, 'user_id' => $user, 'status' => 'suspended',
+        'product' => (object) ['name' => 'Silo plan', 'server' => (object) ['extension' => 'Wizarr', 'name' => 'Silo', 'settings' => ['backend' => 'silo']]], 'properties' => new \App\Models\PropertyList($properties)];
+    \App\Models\Service::$rows = [$subscription(1, ['wizarr_users:2' => '7:anna:silo', 'wizarr_users:1' => '1:mette:jellyfin'])];
+    $lines = checkLines(siloStats(), 1);
+    same('ok Subscription #51 "Silo plan" (suspended, server "Silo", Silo): anna (silo), mette (jellyfin)', $lines['Subscriptions'][0], 'a suspended subscription counts');
+    same(['ok Silo user "anna", last 365 days in Silo: 40 finished plays, 100 h 0 min', 'ok Tracearr: found (1 user)'], $lines['Media servers'], 'Silo\'s own numbers, and Tracearr');
+
+    // Tracearr down, its key in its address (as a mistyped setting can be): blanked everywhere.
+    $key = 'trr_pub_secret123';
+    $down = checkLines(stats(['tracearr_url' => 'http://127.0.0.1:1/' . $key, 'tracearr_api_key' => $key, 'silo_url' => $STUB . '/silo', 'silo_api_key' => 'sa_full']), 1);
+    $all = implode("\n", array_merge(...array_values($down)));
+    ok(!str_contains($all, $key) && !str_contains($all, 'sa_full'), 'no key in any line: ' . $all);
+    ok((bool) preg_grep('/^fail Tracearr: Could not reach Tracearr at http:\/\/127\.0\.0\.1:1\/\*\*\*/', $down['Media servers']), 'Tracearr unreachable is a problem: ' . json_encode($down['Media servers']));
+    ok(str_starts_with($down['My stats'][0], 'fail My stats: ') && str_contains($down['My stats'][0], 'Tracearr could not be reached'), 'the page without Tracearr: ' . $down['My stats'][0]);
 });
 
 test('titles: by ID first, then name and year; a name-only copy joins its one ID twin', function () {

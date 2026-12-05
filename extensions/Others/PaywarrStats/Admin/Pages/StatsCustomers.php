@@ -46,6 +46,12 @@ class StatsCustomers extends Page implements HasTable
     #[Url]
     public ?int $customer = null;
 
+    /**
+     * The account check's steps, shown on the card right after "Check
+     * account". Kept for this request only, not in the browser.
+     */
+    protected ?array $checked = null;
+
     public function getTitle(): string
     {
         $card = $this->customer ? $this->stats()->customer($this->customer) : null;
@@ -65,6 +71,9 @@ class StatsCustomers extends Page implements HasTable
         return [
             Action::make('back')->label('All customers')->icon('ri-arrow-left-line')->color('gray')
                 ->visible(fn () => $this->customer !== null)->url(fn () => static::getUrl()),
+            Action::make('check')->label('Check account')->icon('ri-stethoscope-line')->color('gray')
+                ->visible(fn () => $this->customer !== null)
+                ->action(fn () => $this->checked = $this->extension()->accountCheck((object) ['id' => $this->customer])),
             Action::make('paywarr')->label('Manage in Paywarr')->icon('ri-settings-3-line')->color('gray')
                 ->visible($paywarr !== null)->url($paywarr),
             $this->csvAction('viewing-per-customer', fn () => [
@@ -184,15 +193,39 @@ class StatsCustomers extends Page implements HasTable
 
     /* ---------------- the card ---------------- */
 
+    /** The account check's steps as lists, each line marked OK, problem or note. */
+    public static function checkHtml(array $steps): string
+    {
+        $marks = ['ok' => ['OK', '#16a34a'], 'fail' => ['Problem', '#dc2626'], 'info' => ['Note', '#6b7280']];
+        $html = '';
+        foreach ($steps as $number => $step) {
+            $html .= '<h3 style="font-weight:600;margin:' . ($number ? '16px' : '0') . ' 0 6px">' . ($number + 1) . '. ' . e($step['title']) . '</h3><ul style="margin:0;padding:0;list-style:none">';
+            foreach ($step['rows'] as $row) {
+                [$label, $color] = $marks[$row['state']] ?? $marks['info'];
+                $html .= '<li style="display:flex;gap:10px;padding:4px 0"><span style="flex:none;width:64px;font-size:12px;font-weight:600;color:' . $color . '">' . $label . '</span><span>' . e($row['text']) . '</span></li>';
+            }
+            $html .= '</ul>';
+        }
+
+        return $html;
+    }
+
     private function card(): array
     {
+        // Filament builds the card before an action runs, so these are asked again when it is drawn.
+        $check = [
+            Section::make('Account check')->description('What My stats needs for this customer, step by step, asked afresh now.')
+                ->visible(fn () => $this->checked !== null)
+                ->schema([Html::make(fn () => new HtmlString(self::checkHtml($this->checked ?? [])))]),
+        ];
         $c = $this->stats()->customer($this->customer);
         if ($c === null) {
-            return [Section::make('Not found')->description('This customer has no Paywarr subscription.')];
+            return [...$check, Section::make('Not found')->description('This customer has no Paywarr subscription.')];
         }
         $requests = $c['requests'] === null ? 'No requests' : ($c['requests']['unlimited'] ? $c['requests']['used'] . ' used, no limit' : $c['requests']['used'] . ' of ' . $c['requests']['limit'] . ' used');
 
         return [
+            ...$check,
             Section::make('Customer')->columns(4)->schema([
                 TextEntry::make('email')->label('Email')->state($c['email']),
                 TextEntry::make('discord')->label('Discord')->state($c['discord'] ?? 'Not connected'),
