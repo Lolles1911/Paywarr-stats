@@ -20,6 +20,9 @@ trait People
 
     private const PEOPLE_DAYS = 60;
 
+    /** Each source's plays are kept this long, to show while it is down. */
+    private const PEOPLE_LAST_KEPT_SECONDS = 7 * 86400;
+
     public function peopleStats(?int $now = null): PeopleStats
     {
         $data = $this->people();
@@ -42,6 +45,30 @@ trait People
         return $data;
     }
 
+    /**
+     * A source's plays as read now, kept for when it is down; when it was
+     * down: its plays from the last time it answered (within the period),
+     * and a line in $errors saying from when.
+     */
+    private function peopleLastKnown(string $source, array $plays, ?string $error, int $since, array &$errors): array
+    {
+        $key = 'paywarr-stats:people:last:' . strtolower($source);
+        if ($error === null) {
+            Cache::put($key, ['plays' => $plays, 'at' => time()], self::PEOPLE_LAST_KEPT_SECONDS);
+
+            return $plays;
+        }
+        $last = Cache::get($key);
+        if (!is_array($last) || !is_array($last['plays'] ?? null)) {
+            $errors[] = $source . ': ' . $error;
+
+            return $plays; // what was read before it failed (Silo: the other accounts)
+        }
+        $errors[] = $source . ': ' . $error . ' Its plays are from ' . date('M j, H:i', (int) $last['at']) . '.';
+
+        return array_values(array_filter($last['plays'], fn ($play) => ($play['started'] ?? 0) >= $since));
+    }
+
     /** Forgets the kept numbers ("Refresh" on the pages). */
     public static function forgetPeople(): void
     {
@@ -58,6 +85,7 @@ trait People
         $since = $now - self::PEOPLE_DAYS * PeopleStats::DAY;
         $plays = [];
         if ($this->watchConfigured()) {
+            $source = [];
             try {
                 $history = $this->client()->history($since, 20000);
                 // How many servers each name played on here: a name on two of them is only matched by its server.
@@ -67,13 +95,17 @@ trait People
                 }
                 $hints = ['servers_of' => array_map('count', $serversOf), 'servers' => $this->peopleServerNames(), 'externals' => $this->peopleExternalIds()];
                 foreach ($history as $play) {
-                    $plays[] = $this->peopleTracearrPlay($play, $owners, $hints);
+                    $source[] = $this->peopleTracearrPlay($play, $owners, $hints);
                 }
+                $error = null;
             } catch (Throwable $e) {
-                $errors[] = 'Tracearr: ' . $e->getMessage();
+                $error = $e->getMessage();
             }
+            array_push($plays, ...$this->peopleLastKnown($this->watchName(), $source, $error, $since, $errors));
         }
         if ($this->siloDirect()) {
+            $source = [];
+            $error = null;
             foreach ($owners as $key => $owner) {
                 if (!str_starts_with($key, 'silo|') || !ctype_digit(substr($key, 5))) {
                     continue; // "silo|<username>" is only for Tracearr's plays
@@ -82,13 +114,14 @@ trait People
                     foreach ($this->silo()->history(substr($key, 5), 1000) as $play) {
                         $normal = $this->peopleSiloPlay($play, $owner);
                         if ($normal['started'] >= $since) {
-                            $plays[] = $normal;
+                            $source[] = $normal;
                         }
                     }
                 } catch (Throwable $e) {
-                    $errors['silo'] = 'Silo: ' . $e->getMessage();
+                    $error ??= $e->getMessage();
                 }
             }
+            array_push($plays, ...$this->peopleLastKnown('Silo', $source, $error, $since, $errors));
         }
 
         return [

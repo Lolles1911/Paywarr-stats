@@ -3,6 +3,19 @@
 What changed in each version of Paywarr Stats. Each section is also the text
 of its release on GitHub (`.github/release-notes.sh` puts it there).
 
+## 1.22.0 (2026-12-05)
+
+- **A source that is down no longer empties the page.** Tracearr (or
+  Tautulli) and Silo are read one by one: when one is down, My stats shows the
+  others as usual and that one's numbers from the last time it answered, with a
+  line saying from when (or that they are missing). Before, the whole page said
+  "can't be loaded right now". Such a page is kept a minute, so it recovers
+  soon.
+- The admin pages do the same: a source that is down keeps its plays from the
+  last time it answered, and the line under the heading says from when.
+- CI: a test in a real Paymenter (who may open what), and `php -l` on every
+  file.
+
 ## 1.21.0 (2026-12-05)
 
 - **Viewing data has its own permission.** What customers watch (the admin
