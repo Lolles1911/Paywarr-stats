@@ -1025,7 +1025,13 @@ test('year in review: shown December and January, the year\'s numbers, top title
     same([3, 3, 'Drama', 'Arrival'], [$year['streak'], $year['month'], $year['genre'], $year['first']['title']], 'streak, busiest month, genre, the first play');
     $html = stats()->wrappedHtml($year);
     ok(str_contains($html, 'Your 2026') && str_contains($html, 'Glass Harbor') && str_contains($html, 'March'), 'the section');
-    same('', stats()->wrappedHtml(stats()->summarizeYear([], 2026)), 'nothing watched: nothing shown');
+    $none = stats()->wrappedHtml(stats()->summarizeYear([], 2026));
+    ok(str_contains($none, 'id="wrapped"') && str_contains($none, 'appears here once you have watched'), 'nothing watched yet: a line where the button lands');
+    ok(str_contains($html, 'id="wrapped"'), 'the button lands on the section');
+    tracearrWithCustomers();
+    $page = stats()->pageHtml(stats()->statsFor([['type' => 'jellyfin', 'username' => 'mette']]), '/stats/poster/', '', $year);
+    ok(strpos($page, 'id="wrapped"') !== false && strpos($page, 'id="wrapped"') < strpos($page, 'Recently watched'), 'Wrapped first on My stats');
+    ok(!str_contains(stats()->pageHtml(['state' => 'no_data'], '/stats/poster/', '', stats()->summarizeYear([], 2026)), 'id="wrapped"'), 'no stats and no year: only the message');
     ok(str_contains($html, 'data-format="story"') && str_contains($html, 'data-format="square"') && str_contains($html, 'id="ps-wrapped-data"'), 'save as a story or a square image');
     $data = stats()->wrappedImageData($year, [['Watched', '4 h 15 min'], ['Plays', '4']]);
     same([['Plays', '4']], $data['facts'], 'the hours are the big number, not a fact');
@@ -1160,6 +1166,9 @@ test('Paywarr dashboard: the last 30 days as a card, Wrapped in season, nothing 
     ok(str_contains($html, 'Your year, wrapped'), 'Wrapped in December and January');
     ok(!str_contains($stats->dashboardCardHtml($ok, '/stats', false), 'wrapped'), 'not the rest of the year');
     same('', $stats->dashboardCardHtml(['state' => 'ok', 'windows' => ['last_30' => ['plays' => 0, 'watch_time_ms' => 0]]], '/stats', true), 'no plays: no card');
+    ok(str_contains($html, 'href="/stats#wrapped"'), 'Wrapped opens at the Wrapped section');
+    $short = $stats->dashboardCardHtml(['state' => 'ok', 'windows' => ['last_30' => ['plays' => 1, 'watch_time_ms' => 25 * 60000]]], '/stats', false);
+    ok(str_contains($short, '>25<') && str_contains($short, '>minutes<') && !str_contains($short, '>hours<'), 'under an hour: minutes, not 0 hours');
     same('', $stats->dashboardCardHtml(['state' => 'no_access'], '/stats', true), 'no access: no card');
 });
 test('admin: nothing is folded away; sections are always open', function () {

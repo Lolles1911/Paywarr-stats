@@ -32,7 +32,7 @@ trait Wrapped
         };
     }
 
-    /** One customer's year from their media server accounts (as mediaAccounts() gives them), kept 6 hours. */
+    /** One customer's year from their media server accounts (as mediaAccounts() gives them), kept 6 hours (an empty year 10 minutes). */
     public function yearFor(array $accounts, int $year): array
     {
         if (!$accounts) {
@@ -40,7 +40,11 @@ trait Wrapped
         }
         $key = 'paywarr-stats:year:' . $year . ':' . md5(json_encode($accounts));
 
-        return Cache::remember($key, 6 * 3600, function () use ($accounts, $year) {
+        $cached = Cache::get($key);
+        if (is_array($cached)) {
+            return $cached;
+        }
+        $summary = (function () use ($accounts, $year) {
             $plays = [];
             // Silo through Tracearr when it watches Silo (3.3+), else Silo itself.
             $viaTracearr = $this->tracearrHasSilo();
@@ -64,7 +68,11 @@ trait Wrapped
             }
 
             return $this->summarizeYear($plays, $year);
-        });
+        })();
+        // An empty year is kept only 10 minutes, so the first plays show up soon.
+        Cache::put($key, $summary, $summary['plays'] > 0 ? 6 * 3600 : 600);
+
+        return $summary;
     }
 
     /**
@@ -143,10 +151,11 @@ trait Wrapped
     /** "Your year" on top of My stats. */
     public function wrappedHtml(array $year): string
     {
-        if ($year['plays'] === 0) {
-            return '';
-        }
         $e = fn ($value) => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+        if ($year['plays'] === 0) {
+            return '<p id="wrapped" class="ps-card ps-note" style="margin-bottom:1.25rem">🎁 '
+                . $e(self::t('Your :year, wrapped, appears here once you have watched something this year.', ['year' => $year['year']])) . '</p>';
+        }
         $facts = [
             [self::t('Watched'), $this->duration($year['ms'])],
             [self::t('Plays'), (string) $year['plays']],
@@ -165,7 +174,7 @@ trait Wrapped
         if (($year['profile'] ?? null) !== null) {
             $facts[] = [self::t('Watched the most'), $year['profile'] !== '' ? $year['profile'] : self::t('Main profile')];
         }
-        $html = '<section class="ps-card ps-wrapped" style="margin-bottom:1.25rem;background:linear-gradient(135deg,hsl(var(--color-primary)/.28),hsl(var(--color-primary)/.06));border-color:hsl(var(--color-primary)/.4)">'
+        $html = '<section id="wrapped" class="ps-card ps-wrapped" style="scroll-margin-top:5rem;"margin-bottom:1.25rem;background:linear-gradient(135deg,hsl(var(--color-primary)/.28),hsl(var(--color-primary)/.06));border-color:hsl(var(--color-primary)/.4)">'
             . '<div class="ps-label">' . $e(self::t('Your :year', ['year' => $year['year']])) . '</div>'
             . '<div class="ps-big" style="margin:.2rem 0 .8rem">' . $e(self::t(':hours hours of watching', ['hours' => number_format($year['ms'] / 3600000, 0, '', self::t(','))])) . '</div>'
             . '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.8rem;margin-bottom:1rem">';

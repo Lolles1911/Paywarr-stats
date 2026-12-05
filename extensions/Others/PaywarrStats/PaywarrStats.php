@@ -23,7 +23,7 @@ use Throwable;
 #[ExtensionMeta(
     name: 'Paywarr Stats',
     description: 'Shows each customer their own watch statistics from Tracearr or Silo, on a page in the client area.',
-    version: '1.18.0',
+    version: '1.18.1',
     author: 'Paywarr',
     url: 'https://github.com/Lolles1911/Paywarr-stats',
 )]
@@ -257,14 +257,16 @@ class PaywarrStats extends Extension
         $tile = fn (string $value, string $label) => '<div style="flex:1 1 5rem"><div style="font-size:1.5rem;font-weight:800;line-height:1.1">' . $e($value) . '</div><div style="opacity:.7;font-size:.85rem">' . $e($label) . '</div></div>';
         $streak = (int) ($stats['insights']['current_streak'] ?? 0);
         $body = '<div style="display:flex;gap:1rem;flex-wrap:wrap">'
-            . $tile((string) round(((int) $month['watch_time_ms']) / 3600000), self::t('hours'))
+            . ((int) $month['watch_time_ms'] < 3600000 // under an hour: minutes, not "0 hours"
+                ? $tile((string) intdiv((int) $month['watch_time_ms'], 60000), self::t('minutes'))
+                : $tile((string) round(((int) $month['watch_time_ms']) / 3600000), self::t('hours')))
             . $tile((string) (int) $month['plays'], self::t('plays'))
             . ($streak > 1 ? $tile('🔥 ' . $streak, self::t('days in a row')) : '') . '</div>';
         if (($show = $stats['shows'][0]['title'] ?? '') !== '') {
             $body .= '<p style="opacity:.8;margin-top:.6rem">' . $e(self::t('Latest show: :title', ['title' => $show])) . '</p>';
         }
         $buttons = '<div style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.2rem">'
-            . ($wrapped ? '<a href="' . $e($url) . '" class="bg-primary text-white font-semibold rounded-lg px-4 py-2">🎁 ' . $e(self::t('Your year, wrapped')) . '</a>' : '')
+            . ($wrapped ? '<a href="' . $e($url) . '#wrapped" class="bg-primary text-white font-semibold rounded-lg px-4 py-2">🎁 ' . $e(self::t('Your year, wrapped')) . '</a>' : '')
             . '<a href="' . $e($url) . '" class="border border-neutral font-semibold rounded-lg px-4 py-2">' . $e(self::t('My stats')) . '</a></div>';
 
         return '<section class="bg-background-secondary wh-card pw-dash-card" style="border-radius:1.1rem;padding:1.2rem 1.3rem;display:flex;flex-direction:column;gap:.6rem">'
@@ -1229,7 +1231,10 @@ class PaywarrStats extends Extension
                 default => self::t('Your statistics can\'t be loaded right now. Please try again later.'),
             };
 
-            return $html . '<p class="ps-card ps-note">' . $e($message) . '</p>' . ($year !== null ? $this->wrappedHtml($year) : '') . '</div>';
+            return $html . '<p class="ps-card ps-note">' . $e($message) . '</p>' . ($year !== null && $year['plays'] > 0 ? $this->wrappedHtml($year) : '') . '</div>';
+        }
+        if ($year !== null) {
+            $html .= $this->wrappedHtml($year); // first, so "Your year, wrapped" lands on it
         }
 
         $poster = function (int $number, string $title, string $class, string $extra = '') use ($e, $posterBase, $stats): string {
@@ -1290,10 +1295,6 @@ class PaywarrStats extends Extension
                 . '<div class="ps-muted">' . $e(self::t('in a row with something watched')) . '</div></div>';
         }
         $html .= '</div>';
-
-        if ($year !== null) {
-            $html .= $this->wrappedHtml($year);
-        }
 
         // Recently watched
         if ($stats['recent']) {
