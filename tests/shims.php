@@ -254,6 +254,11 @@ namespace Illuminate\Support\Facades {
         {
             return (new RouteRegistrar)->middleware($middleware);
         }
+
+        public static function has($name): bool
+        {
+            return in_array($name, array_map(fn ($route) => $route->name, self::$routes), true);
+        }
     }
 
     class RouteRegistrar

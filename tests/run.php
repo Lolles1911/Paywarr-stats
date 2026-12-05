@@ -14,10 +14,12 @@ require __DIR__ . '/../extensions/Others/PaywarrStats/AdminOverview.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/BusinessOverview.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/PeopleStats.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/TitleKey.php';
+require __DIR__ . '/../extensions/Others/PaywarrStats/PlaybackCheck.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/Concerns/People.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/Concerns/Wrapped.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/Concerns/AccountCheck.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/Concerns/History.php';
+require __DIR__ . '/../extensions/Others/PaywarrStats/Concerns/Playback.php';
 require __DIR__ . '/../extensions/Others/PaywarrStats/PaywarrStats.php';
 
 use Paymenter\Extensions\Others\PaywarrStats\PaywarrStats;
@@ -989,6 +991,53 @@ test('overview: playback diagnostics use reported decisions, codecs and bufferin
     }
 });
 
+test('playback check: only the customer\'s own streams, never a namesake on another server', function () {
+    overviewFixture();
+    $ext = overviewStats();
+    $silo = $ext->playbackFor([['type' => 'silo', 'username' => 'mette', 'id' => '7', 'server' => 'Silo']]);
+    same(['ok', ['Glass Harbor']], [$silo['state'], array_column($silo['streams'], 'title')], 'Silo by account ID: Mette\'s, not the stranger\'s');
+    same(['Living room TV', 'direct', 'good'], [$silo['streams'][0]['device'], $silo['streams'][0]['playback'], $silo['streams'][0]['advice']['verdict']], 'how it plays');
+    ok(!isset($silo['streams'][0]['user_id']) && !isset($silo['streams'][0]['username']), 'the account\'s ID and name stay out of the page');
+    same([], $ext->playbackFor([['type' => 'silo', 'username' => 'stranger', 'id' => '8', 'server' => 'Silo']])['streams'], 'Silo: the same name with another ID is someone else');
+    same(['The Show'], array_column($ext->playbackFor([['type' => 'jellyfin', 'username' => 'ole', 'id' => '1', 'server' => 'Wafflehub Jellyfin']])['streams'], 'title'), 'Jellyfin by name and server');
+    same([], $ext->playbackFor([['type' => 'jellyfin', 'username' => 'ole', 'id' => '1', 'server' => 'Another Jellyfin']])['streams'], 'the same name on another server is someone else');
+    same([], $ext->playbackFor([['type' => 'emby', 'username' => 'ole', 'id' => '1', 'server' => '']])['streams'], 'another kind of server');
+    same('no_access', $ext->playbackFor([])['state'], 'no user yet');
+});
+
+test('playback check: why it is converted, in plain words, and what to do', function () {
+    $t = fn (string $text, array $replace = []) => strtr($text, array_combine(array_map(fn ($k) => ':' . $k, array_keys($replace)), array_values($replace)) ?: []);
+    $advice = \Paymenter\Extensions\Others\PaywarrStats\PlaybackCheck::advice(['playback' => 'transcode', 'speed' => 0.7,
+        'transcode_reasons' => ['SubtitleCodecNotSupported', 'VideoCodecNotSupported', 'ContainerBitrateExceedsLimit', 'Audio codec unsupported', 'Something new']], $t);
+    same('converting', $advice['verdict'], 'converted');
+    foreach (['The subtitles are drawn into the picture.', 'Your device can\'t play this picture format (for example HEVC, HDR or 4K).',
+        'The quality chosen in the app is lower than the file\'s.', 'Your device can\'t play this sound format.', 'The server says: Something new',
+        'The server converts slower than you watch, so it has to stop and load.'] as $why) {
+        ok(in_array($why, $advice['why'], true), 'why: ' . $why);
+    }
+    ok((bool) array_filter($advice['tips'], fn ($tip) => str_contains($tip, 'Turn subtitles off')), 'what to do about subtitles');
+    ok((bool) array_filter($advice['tips'], fn ($tip) => str_contains($tip, 'Original or Maximum')), 'what to do about the quality');
+    same(['good', [], []], (fn ($a) => [$a['verdict'], $a['why'], $a['tips']])(\Paymenter\Extensions\Others\PaywarrStats\PlaybackCheck::advice(['playback' => 'direct'], $t)), 'direct play: nothing to do');
+    $none = \Paymenter\Extensions\Others\PaywarrStats\PlaybackCheck::advice(['playback' => 'transcode'], $t);
+    ok($none['why'] === [] && str_contains($none['tips'][0], 'Original or Maximum'), 'converted without a reason: the general advice');
+    same(['unknown'], [\Paymenter\Extensions\Others\PaywarrStats\PlaybackCheck::advice(['playback' => 'unknown', 'buffering' => true], $t)['verdict']], 'no decision is not called direct play');
+});
+
+test('playback check: the page escapes what the servers send, and says when nothing plays', function () {
+    overviewFixture();
+    $streams = state()['streams'];
+    $streams[1] = array_replace($streams[1], ['server_name' => 'Emby', 'username' => 'ole', 'video_decision' => 'transcode', 'device' => '<img src=x>',
+        'transcode_info' => ['reasons' => ['<b>Odd</b>']]]);
+    stub('/_test/set', ['streams' => $streams]);
+    $ext = overviewStats();
+    $html = $ext->playbackHtml($ext->playbackFor([['type' => 'emby', 'username' => 'ole', 'id' => '1', 'server' => 'Emby']]), '/stats');
+    ok(str_contains($html, '&lt;script&gt;x&lt;/script&gt;') && str_contains($html, '&lt;img src=x&gt;') && str_contains($html, '&lt;b&gt;Odd&lt;/b&gt;'), 'escaped');
+    ok(!str_contains($html, '<script>x') && !str_contains($html, '<img src=x>'), 'nothing of theirs as HTML');
+    ok(str_contains($html, 'Converted') && str_contains($html, 'What you can do'), 'the verdict and the advice');
+    ok(str_contains($ext->playbackHtml($ext->playbackFor([['type' => 'plex', 'username' => 'nobody', 'id' => '1', 'server' => '']]), '/stats'), 'Nothing is playing on your user right now'), 'nothing playing');
+    ok(str_contains($ext->playbackHtml(null, '/stats'), 'can&#039;t be checked right now'), 'a source down');
+});
+
 test('overview: most watched titles, both sources together, with who watched them where, and plays per day per server', function () {
     overviewFixture();
     $overview = overviewStats()->overview();
@@ -1126,13 +1175,16 @@ test('stats: boot adds "My stats" for subscribers and "Stats overview" for staff
 
     $routes = \Illuminate\Support\Facades\Route::$routes;
     same([
-        'GET stats extensions.paywarr-stats', 'GET stats/history extensions.paywarr-stats.history', 'GET stats/poster/{number} extensions.paywarr-stats.poster',
+        'GET stats extensions.paywarr-stats', 'GET stats/history extensions.paywarr-stats.history', 'GET stats/playback extensions.paywarr-stats.playback',
+        'GET stats/poster/{number} extensions.paywarr-stats.poster',
         'GET stats/admin extensions.paywarr-stats.admin', 'GET stats/admin/poster/{number} extensions.paywarr-stats.admin.poster',
     ], array_map(fn ($r) => $r->method . ' ' . $r->uri . ' ' . $r->name, $routes), 'routes');
     same(['web', 'auth'], $routes[0]->middleware, 'logged-in customers only');
-    same(['web', 'auth', 'throttle:60,1'], $routes[1]->middleware, 'the history: logged in, throttled');
-    same([['web', 'auth', 'throttle:120,1'], ['number' => '[0-9]+']], [$routes[2]->middleware, $routes[2]->wheres], 'posters: logged in, throttled, by number only');
-    same([['web', 'auth'], ['web', 'auth', 'throttle:240,1'], ['number' => '[0-9]+']], [$routes[3]->middleware, $routes[4]->middleware, $routes[4]->wheres], 'the overview: logged in; staff checked in the page');
+    // Each limit with its own key: Laravel otherwise counts every limited page of a customer together (also Paywarr's).
+    same(['web', 'auth', 'throttle:60,1,paywarr-stats-history'], $routes[1]->middleware, 'the history: logged in, throttled');
+    same(['web', 'auth', 'throttle:20,1,paywarr-stats-playback'], $routes[2]->middleware, 'the playback check: logged in, throttled (read fresh)');
+    same([['web', 'auth', 'throttle:120,1,paywarr-stats-poster'], ['number' => '[0-9]+']], [$routes[3]->middleware, $routes[3]->wheres], 'posters: logged in, throttled, by number only');
+    same([['web', 'auth'], ['web', 'auth', 'throttle:240,1,paywarr-stats-admin-poster'], ['number' => '[0-9]+']], [$routes[4]->middleware, $routes[5]->middleware, $routes[5]->wheres], 'the overview: logged in; staff checked in the page');
 });
 
 // New texts may stay English (CLAUDE.md: the owner stopped adding Danish); a Danish line must still be in use.

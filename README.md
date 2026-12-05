@@ -24,6 +24,8 @@ Stats shows each customer their own part of it:
   episode, date and how much of it
 - **See all**: every play they made, with search, period, server and
   movies or episodes, 25 to a page
+- **Check my playback**: for what they play right now, whether it plays
+  directly or is converted, why, and what to do about it
 - In December and January, their year in review (also by mail in the first
   week of December)
 

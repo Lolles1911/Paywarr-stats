@@ -3,6 +3,23 @@
 What changed in each version of Paywarr Stats. Each section is also the text
 of its release on GitHub (`.github/release-notes.sh` puts it there).
 
+## 1.28.0 (2026-12-05)
+
+- **"Check my playback" for customers** (`/stats/playback`, linked at the top
+  of My stats). The customer starts something on the device they want to
+  check and presses **Check**. For each of their own streams playing right
+  now, it says whether it plays directly, as a direct stream, or is converted,
+  why (for example subtitles drawn into the picture, a quality set lower than
+  the file, or a picture or sound format the device can't play), and what to
+  do about it. It is built on the overview's stream details, from Tracearr,
+  Tautulli and Silo. Only the customer's own users are shown: Silo by account
+  ID, others by name and server, never a namesake on another server. It is
+  read fresh on every check, limited to 20 a minute.
+- **Fixed: rate limits counted together.** Laravel counted every
+  rate-limited page per customer together, also Paywarr's. A customer who
+  had looked at many posters could be refused on another page. Each page now
+  has its own count, with the same limits.
+
 ## 1.27.0 (2026-12-05)
 
 - **"See all" on My stats.** Next to "Recently watched", a page with every
