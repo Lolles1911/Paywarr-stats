@@ -3,6 +3,17 @@
 What changed in each version of Paywarr Stats. Each section is also the text
 of its release on GitHub (`.github/release-notes.sh` puts it there).
 
+## 1.18.1 (2026-12-05)
+
+- **"Your year, wrapped" opens your year.** The button on the dashboard card
+  now goes straight to the year in review, which is the first thing on My stats
+  (it was further down, under the numbers). With nothing watched this year yet,
+  a line says it will appear there, so the button never lands on nothing.
+- **A year with no plays is kept only 10 minutes** (was 6 hours), so the first
+  plays show up soon.
+- **The dashboard card shows minutes under an hour** ("25 minutes" instead of
+  "0 hours").
+
 ## 1.18.0 (2026-12-05)
 
 - **Once in the admin menu.** The admin pages (Stats overview, Viewing per
