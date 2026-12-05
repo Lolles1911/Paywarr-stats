@@ -3,6 +3,17 @@
 What changed in each version of Paywarr Stats. Each section is also the text
 of its release on GitHub (`.github/release-notes.sh` puts it there).
 
+## 1.21.0 (2026-12-05)
+
+- **Viewing data has its own permission.** What customers watch (the admin
+  pages, the Stats overview with "Streaming now", posters) is now for roles with
+  **View viewing data (Paywarr Stats)**, under Admin → Roles, together with
+  **View Services**. Before, "View Services" alone was enough.
+  **To do after updating:** roles with all permissions need nothing; give staff
+  roles that should keep seeing it the new permission. See
+  [Who sees viewing data](docs/overview.md#who-sees-viewing-data).
+- The admin pages check it on every request (Refresh, tabs), not only when opened.
+
 ## 1.20.0 (2026-12-05)
 
 - **Customers are found by their media server ID.** With Paywarr 2.24, which

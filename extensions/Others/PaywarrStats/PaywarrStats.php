@@ -23,7 +23,7 @@ use Throwable;
 #[ExtensionMeta(
     name: 'Paywarr Stats',
     description: 'Shows each customer their own watch statistics from Tracearr or Silo, on a page in the client area.',
-    version: '1.20.0',
+    version: '1.21.0',
     author: 'Paywarr',
     url: 'https://github.com/Lolles1911/Paywarr-stats',
 )]
@@ -219,6 +219,8 @@ class PaywarrStats extends Extension
             'priority' => 11,
             'condition' => Auth::check() && $this->hasSubscription(Auth::user()),
         ]);
+        // Admin → Roles: its own permission, so seeing customers' subscriptions doesn't mean seeing what they watch.
+        Event::listen('permissions', fn () => [self::PERMISSION => 'View viewing data (Paywarr Stats)']);
         // A card on Paywarr's dashboard: the customer's month in numbers (Wrapped in December and January).
         Event::listen('paywarr.dashboard.cards', fn () => $this->dashboardCard());
         Event::listen('navigation.dashboard', fn () => [
@@ -274,10 +276,18 @@ class PaywarrStats extends Extension
             . '<div style="flex:1">' . $body . '</div>' . $buttons . '</section>';
     }
 
-    /** Paymenter staff who may see customers' subscriptions see the overview. */
+    /** The role permission for what customers watch: plays, history, posters, "now playing". */
+    public const PERMISSION = 'admin.paywarr_stats.view';
+
+    /**
+     * Staff who see what customers watch: a role with "View viewing data
+     * (Paywarr Stats)" and, as it is about customers, "View services".
+     * A role with all permissions has both.
+     */
     public static function isAdmin($user): bool
     {
-        return $user !== null && method_exists($user, 'hasPermission') && $user->hasPermission('admin.services.view');
+        return $user !== null && method_exists($user, 'hasPermission')
+            && $user->hasPermission(self::PERMISSION) && $user->hasPermission('admin.services.view');
     }
 
     /** GET /stats/admin: what all customers watch. Paymenter staff only. */

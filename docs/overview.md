@@ -24,7 +24,8 @@ Switch it off with **Year in review** on the extension.
 
 In Paymenter's admin, under **Paywarr: Viewing → Viewing**, as tabs (with a
 Paywarr older than 2.23 they are separate items; older than 2.22, under
-**Paywarr Stats**), for staff who may view services. The **Stats overview**
+**Paywarr Stats**), for staff who may see viewing data (see
+[Who sees viewing data](#who-sees-viewing-data)). The **Stats overview**
 button at the top of them opens everyone's plays in the client area.
 
 - **Viewing per customer:** one row per customer (everyone with a Paywarr
@@ -53,11 +54,21 @@ Paymenter's subscriptions, invoices and tickets. That is kept for 10 minutes;
 **Refresh** fetches it again. A play counts once 2 minutes are watched.
 
 
+## Who sees viewing data
+
+What customers watch (plays, history, "Streaming now", posters) has its own
+permission: in Paymenter's admin under **Roles**, tick **View viewing data
+(Paywarr Stats)** (`admin.paywarr_stats.view`) together with **View Services**
+(`admin.services.view`). A role with all permissions has both; a role with only
+one of them sees none of it. It is checked on the admin pages (also on every
+Refresh and tab change, so a role changed meanwhile is refused at once), on
+`/stats/admin` and on its posters; for anyone else those addresses don't exist.
+Customers always see their own stats, and only their own.
+
 ## Stats overview for staff
 
-Paymenter staff (anyone whose role may view services, `admin.services.view`)
-also get **Stats overview** in the menu, at `/stats/admin`. Customers never see
-it; for them the address doesn't exist.
+Staff who may see viewing data also get **Stats overview** in the menu, at
+`/stats/admin`. Customers never see it; for them the address doesn't exist.
 
 **Your business**, from Paymenter (Paywarr's subscriptions):
 

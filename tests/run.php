@@ -593,11 +593,26 @@ test('stats: a first, short play reads well: "under 1 min", no "0 min a day", th
 /** A Paymenter user; staff have admin.services.view. */
 class FakeUser
 {
-    public function __construct(private bool $staff, public int $id = 7) {}
+    /** Staff: "View services" and "View viewing data"; else the $permissions given ('*' all). */
+    public function __construct(private bool $staff, public int $id = 7, private array $permissions = []) {}
 
     public function hasPermission($permission): bool
     {
-        return $this->staff && $permission === 'admin.services.view';
+        $mine = $this->staff ? ['admin.services.view', PaywarrStats::PERMISSION] : $this->permissions;
+
+        return in_array('*', $mine, true) || in_array($permission, $mine, true);
+    }
+}
+
+/** The HTTP status a call stops with (abort()), or 200 when it returns. */
+function statusOf(callable $call): int
+{
+    try {
+        $call();
+
+        return 200;
+    } catch (Aborted $e) {
+        return $e->getCode();
     }
 }
 
@@ -767,7 +782,7 @@ test('overview: most active, everyone on the servers; users without a subscripti
 
 test('overview: only staff, the page escapes what it prints, and Danish', function () {
     overviewFixture();
-    same([false, false, true], [PaywarrStats::isAdmin(null), PaywarrStats::isAdmin(new FakeUser(false)), PaywarrStats::isAdmin(new FakeUser(true))], 'admin.services.view');
+    same([false, false, true], [PaywarrStats::isAdmin(null), PaywarrStats::isAdmin(new FakeUser(false)), PaywarrStats::isAdmin(new FakeUser(true))], 'staff with the permissions');
     $html = overviewStats()->adminHtml(overviewStats()->overview());
     foreach (['Stats overview', 'Streaming now', 'Mette Test', 'Silo Standard', 'No subscription', 'Converting', 'Most watched, last 30 days', 'Most active, last 30 days', 'Plays per day',
         'class="ps-server"', 'Wafflehub Jellyfin</span>', '2 Silo, 1 Emby, 1 Wafflehub Jellyfin'] as $needle) {
@@ -777,6 +792,34 @@ test('overview: only staff, the page escapes what it prints, and Danish', functi
     ok(!str_contains($html, 'silo:') && !str_contains($html, 'images/proxy') && !str_contains($html, 'evil.example.com'), 'no addresses');
     ok(preg_match('~src="/stats/admin/poster/\d+\?v=[0-9a-f]{12}"~', $html) === 1, 'posters by number, with their fingerprint');
     ok(str_contains(inLocale('da', fn () => overviewStats()->adminHtml(overviewStats()->overview())), 'Ser lige nu'), 'Danish');
+});
+
+test('viewing data: its own permission, checked on every page, poster and Livewire request', function () {
+    overviewFixture();
+    $services = new FakeUser(false, 7, ['admin.services.view']);
+    $viewing = new FakeUser(false, 7, [PaywarrStats::PERMISSION]);
+    same([false, false, true, true], array_map(fn ($u) => PaywarrStats::isAdmin($u), [$services, $viewing, new FakeUser(false, 7, ['admin.services.view', PaywarrStats::PERMISSION]), new FakeUser(false, 7, ['*'])]),
+        'only "View services" or only the new one: no; both, or all permissions: yes');
+    // The three admin pages share StatsPage's checks (Filament itself isn't loaded here).
+    require_once __DIR__ . '/../extensions/Others/PaywarrStats/Admin/StatsPage.php';
+    $page = new class
+    {
+        use \Paymenter\Extensions\Others\PaywarrStats\Admin\StatsPage;
+    };
+    foreach ([[null, 404, 403, false], [$services, 404, 403, false], [$viewing, 404, 403, false], [new FakeUser(true), 200, 200, true]] as [$user, $route, $livewire, $menu]) {
+        \Illuminate\Support\Facades\Auth::$user = $user;
+        $who = $user === null ? 'signed out' : ($menu ? 'staff with the permission' : 'staff without it');
+        same($route, statusOf(fn () => overviewStats()->adminPage()), $who . ': /stats/admin');
+        if ($route === 404) {
+            same(404, statusOf(fn () => overviewStats()->adminPoster(1)), $who . ': /stats/admin/poster/1');
+        }
+        same([$menu, $livewire], [$page::canAccess(), statusOf(fn () => $page->bootStatsPage())], $who . ': the admin pages and their Livewire requests');
+    }
+    \Illuminate\Support\Facades\Auth::$user = null;
+    \Illuminate\Support\Facades\Event::$listeners = [];
+    stats()->boot();
+    $offered = array_merge(...array_map(fn ($l) => $l[1](), array_values(array_filter(\Illuminate\Support\Facades\Event::$listeners, fn ($l) => $l[0] === 'permissions'))));
+    same([PaywarrStats::PERMISSION => 'View viewing data (Paywarr Stats)'], $offered, 'offered under Admin → Roles');
 });
 
 test('overview: summary cards have stable layout identities and keyboard controls', function () {
