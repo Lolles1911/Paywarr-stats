@@ -3,6 +3,15 @@
 What changed in each version of Paywarr Stats. Each section is also the text
 of its release on GitHub (`.github/release-notes.sh` puts it there).
 
+## 1.27.0 (2026-12-05)
+
+- **"See all" on My stats.** Next to "Recently watched", a page with every
+  play the customer made (the latest 2,000 per media server user), newest
+  first: search by title or show, the last 7, 30 or 90 days or 12 months, one
+  server, movies or episodes, 25 to a page. It works without JavaScript and
+  shows only the customer's own plays, as My stats does. A source that is down
+  is named and the rest shown.
+
 ## 1.26.0 (2026-12-05)
 
 - **"Check account" on a customer's card.** Paywarr Stats → Viewing per

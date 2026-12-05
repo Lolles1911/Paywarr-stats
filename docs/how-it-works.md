@@ -75,6 +75,15 @@ Where the numbers come from, and what to do when they don't show.
 - **On the admin pages** the same: a source that is down keeps its plays from
   the last time it answered (kept 7 days, within the 60 days shown), and the
   line under the heading says which source and from when.
+- **See all** (`/stats/history`, linked from "Recently watched"): every play
+  of the customer's own media server users, newest first, up to the latest
+  2,000 per user (the page says so when there are more). Search by title or
+  show, the last 7, 30 or 90 days or 12 months, one server, movies or
+  episodes; 25 to a page. The plays are read once and kept 10 minutes (a
+  minute when a source is down); searching and paging use those. A source
+  that is down is named and the rest shown. Only the customer's own plays,
+  the same way as on My stats (also from an identity Tracearr shares with
+  someone else). Throttled to 60 a minute per customer.
 - **History:** Tracearr can import plays from before it was installed (e.g.
   from Jellyfin's Playback Reporting plugin or Tautulli); they show up here too.
 - **On the dashboard** (Paywarr 2.20 and later): a "Your last 30 days" card

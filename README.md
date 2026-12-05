@@ -22,6 +22,8 @@ Stats shows each customer their own part of it:
 - Their shows, with posters and how far they are ("14 of 18 episodes")
 - What they watched recently, with posters: each show or movie once, with
   episode, date and how much of it
+- **See all**: every play they made, with search, period, server and
+  movies or episodes, 25 to a page
 - In December and January, their year in review (also by mail in the first
   week of December)
 

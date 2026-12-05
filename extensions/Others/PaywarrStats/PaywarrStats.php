@@ -23,7 +23,7 @@ use Throwable;
 #[ExtensionMeta(
     name: 'Paywarr Stats',
     description: 'Shows each customer their own watch statistics from Tracearr or Silo, on a page in the client area.',
-    version: '1.26.0',
+    version: '1.27.0',
     author: 'Paywarr',
     url: 'https://github.com/Lolles1911/Paywarr-stats',
 )]
@@ -32,6 +32,7 @@ class PaywarrStats extends Extension
     use Concerns\People;
     use Concerns\Wrapped;
     use Concerns\AccountCheck;
+    use Concerns\History;
 
     /** Numbers are kept this long per customer, so page views do not hit Tracearr. */
     private const CACHE_SECONDS = 600;
@@ -1602,7 +1603,8 @@ class PaywarrStats extends Extension
 
         // Recently watched
         if ($stats['recent']) {
-            $html .= '<h2 class="ps-h">' . $this->icon('recently-watched') . $e(self::t('Recently watched')) . '</h2><div class="ps-posters">';
+            $html .= '<h2 class="ps-h" style="display:flex;align-items:center">' . $this->icon('recently-watched') . $e(self::t('Recently watched'))
+                . '<a class="ps-link" style="margin-left:auto;font-size:.85rem;font-weight:600;color:hsl(var(--color-primary));text-decoration:none" href="' . $e(rtrim($pageUrl, '/') . '/history') . '">' . $e(self::t('See all')) . ' →</a></h2><div class="ps-posters">';
             foreach ($stats['recent'] as $play) {
                 $title = $play['show'] !== '' ? $play['show'] : $play['title'] . ($play['year'] ? ' (' . $play['year'] . ')' : '');
                 $sub = $play['show'] !== ''

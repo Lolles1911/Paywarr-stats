@@ -34,7 +34,7 @@ const refused = (status, url) => status === 404 || status === 403 || new URL(url
   // Signed out: everything sends to sign in.
   {
     const page = await browser.newPage();
-    for (const path of ['/stats', '/stats/poster/1', '/stats/admin', '/stats/admin/poster/1', ...pages]) check('anonymous', path, ...(await visit(page, path)), 'refused');
+    for (const path of ['/stats', '/stats/history', '/stats/poster/1', '/stats/admin', '/stats/admin/poster/1', ...pages]) check('anonymous', path, ...(await visit(page, path)), 'refused');
     await page.close();
   }
 
@@ -45,6 +45,8 @@ const refused = (status, url) => status === 404 || status === 403 || new URL(url
     page.on('response', (r) => { if (r.status() >= 500) errors.push(`${who}: ${r.status()} ${r.url()}`); });
     await signIn(page, who + '@example.com');
     check(who, '/stats', ...(await visit(page, '/stats')), 'open'); // everyone signed in sees their own (here: nothing yet)
+    check(who, '/stats/history', ...(await visit(page, '/stats/history?q=%3Cscript%3E&period=nope&page=-3')), 'open'); // their own history; odd filters ignored
+    if (!(await page.locator('#paywarr-stats h1').innerText()).includes('Everything you watched')) errors.push(`${who}: /stats/history has no heading`);
     const [posterStatus, posterUrl] = await visit(page, '/stats/poster/1');
     check(who, '/stats/poster/1', posterStatus, posterUrl, 'refused'); // no poster of their own: 404, never someone else's
     for (const path of ['/stats/admin', '/stats/admin/poster/1', ...pages]) {
