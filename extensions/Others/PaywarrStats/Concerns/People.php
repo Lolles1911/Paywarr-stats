@@ -20,6 +20,9 @@ trait People
 
     private const PEOPLE_DAYS = 60;
 
+    /** At most this many plays are read per source (Silo: per account); more and the numbers are marked incomplete. */
+    public const PEOPLE_MAX_PLAYS = 20000;
+
     /** Each source's plays are kept this long, to show while it is down. */
     private const PEOPLE_LAST_KEPT_SECONDS = 7 * 86400;
 
@@ -27,10 +30,14 @@ trait People
     {
         $data = $this->people();
 
-        return new PeopleStats($data['plays'], $data['customers'], $now ?? time());
+        return new PeopleStats($data['plays'], $data['customers'], $now ?? time(), $data['from'] ?? null);
     }
 
-    /** ['plays', 'customers', 'subscriptions', 'errors', 'at'], kept for 10 minutes. */
+    /**
+     * ['plays', 'customers', 'subscriptions', 'errors', 'at', 'cut', 'from'], kept for 10 minutes.
+     * 'cut': source => back to when its plays could be read, when it had more than PEOPLE_MAX_PLAYS;
+     * 'from': the latest of those (the plays are complete from then on), or null.
+     */
     public function people(bool $fresh = false): array
     {
         $cached = $fresh ? null : Cache::get('paywarr-stats:people:v1');
@@ -84,10 +91,17 @@ trait People
         $owners = $this->accountOwners($services);
         $since = $now - self::PEOPLE_DAYS * PeopleStats::DAY;
         $plays = [];
+        $cut = [];
+        // Back to when $rows reach, when there were more than could be read.
+        $reach = fn (array $rows, callable $started): ?int => count($rows) >= self::PEOPLE_MAX_PLAYS
+            ? min(array_map($started, $rows)) : null;
         if ($this->watchConfigured()) {
             $source = [];
             try {
-                $history = $this->client()->history($since, 20000);
+                $history = $this->client()->history($since, self::PEOPLE_MAX_PLAYS);
+                if (($back = $reach($history, fn ($play) => (int) strtotime((string) ($play['started_at'] ?? '')))) !== null) {
+                    $cut[$this->watchName()] = $back;
+                }
                 // How many servers each name played on here: a name on two of them is only matched by its server.
                 $serversOf = [];
                 foreach ($history as $play) {
@@ -111,7 +125,11 @@ trait People
                     continue; // "silo|<username>" is only for Tracearr's plays
                 }
                 try {
-                    foreach ($this->silo()->history(substr($key, 5), 1000) as $play) {
+                    $history = $this->silo()->history(substr($key, 5), self::PEOPLE_MAX_PLAYS, $since);
+                    if (($back = $reach($history, fn ($play) => (int) strtotime((string) ($play['started_at'] ?? '')))) !== null) {
+                        $cut['Silo'] = max($cut['Silo'] ?? 0, $back);
+                    }
+                    foreach ($history as $play) {
                         $normal = $this->peopleSiloPlay($play, $owner);
                         if ($normal['started'] >= $since) {
                             $source[] = $normal;
@@ -130,6 +148,8 @@ trait People
             'subscriptions' => array_map(fn ($row) => ['created_at' => $row['created_at'], 'cancelled_at' => $row['cancelled_at'], 'status' => $row['status']], $this->businessRows($services)),
             'errors' => array_values($errors),
             'at' => $now,
+            'cut' => $cut,
+            'from' => $cut ? max($cut) : null,
         ];
     }
 

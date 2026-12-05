@@ -42,6 +42,9 @@ class StatsTrends extends Page
         $t = $this->stats()->trends($this->people()['subscriptions']);
         $link = fn (array $row) => new HtmlString('<a href="' . e(StatsCustomers::getUrl(['customer' => $row['id']])) . '" style="text-decoration:underline">' . e($row['name']) . '</a>');
         $weekLabels = array_map(fn ($start) => date('M j', $start), array_keys($t['weeks']));
+        $partial = array_keys(array_filter($t['weeks'], fn ($week) => !empty($week['partial'])));
+        $weeksNote = $partial ? ' (incomplete before ' . date('M j', (int) $this->people()['from']) . ')' : '';
+        $notCompared = 'Can\'t compare: not all plays of the 30 days before could be read';
         $monthLabels = array_map(fn ($month) => date('M', strtotime($month . '-01')), array_keys($t['months']));
 
         return $schema->components([
@@ -49,7 +52,7 @@ class StatsTrends extends Page
                 TextEntry::make('paying')->label('Paying customers')->state((string) $t['paying']),
                 TextEntry::make('watching')->label('Watched in 30 days')->state($t['watching'] . ' of ' . $t['paying']),
                 TextEntry::make('idle')->label('Nothing in 14 days')->state((string) $t['idle_14'])->color($t['idle_14'] ? 'warning' : null),
-                TextEntry::make('less')->label('Watching half or less than before')->state((string) count($t['less']))->color($t['less'] ? 'danger' : null),
+                TextEntry::make('less')->label('Watching half or less than before')->state($t['compared'] ? (string) count($t['less']) : '—')->color($t['less'] ? 'danger' : null),
             ]),
             Grid::make(['default' => 1, 'lg' => 2])->schema([
                 Section::make('Watching less')->description('Paying customers who watched an hour or more in the 30 days before, and half or less in the last 30. They may be about to stop.')->schema([
@@ -58,22 +61,22 @@ class StatsTrends extends Page
                         'Before' => fn ($r) => self::duration($r['ms_before']),
                         'Now' => fn ($r) => self::duration($r['ms_30']),
                         'Last watched' => fn ($r) => self::ago($r['last']),
-                    ], 'Nobody: everyone watches about as much as before')),
+                    ], $t['compared'] ? 'Nobody: everyone watches about as much as before' : $notCompared)),
                 ]),
                 Section::make('Top viewers')->description('Watch time, last 30 days')->schema([
                     Html::make(self::list($t['top'], [
                         'Customer' => $link,
                         'Plays' => fn ($r) => $r['plays_30'],
                         'Time' => fn ($r) => self::duration($r['ms_30']),
-                        'Than before' => fn ($r) => self::trendText($r['trend']),
+                        'Than before' => fn ($r) => $r['compared'] ? self::trendText($r['trend']) : '—',
                     ], 'Nothing watched in 30 days')),
                 ]),
             ]),
             Grid::make(['default' => 1, 'lg' => 2])->schema([
-                Section::make('Plays per week')->description('The last 8 weeks, everyone together')->schema([
+                Section::make('Plays per week')->description('The last 8 weeks, everyone together' . $weeksNote)->schema([
                     Html::make(self::bars(array_column($t['weeks'], 'plays'), $weekLabels)),
                 ]),
-                Section::make('Viewers per week')->description('People who watched something that week')->schema([
+                Section::make('Viewers per week')->description('People who watched something that week' . $weeksNote)->schema([
                     Html::make(self::bars(array_column($t['weeks'], 'viewers'), $weekLabels, 'viewers')),
                 ]),
             ]),
@@ -90,7 +93,7 @@ class StatsTrends extends Page
                     'Customer' => $link,
                     'Before' => fn ($r) => self::duration($r['ms_before']),
                     'Now' => fn ($r) => self::duration($r['ms_30']),
-                ], 'Nobody yet')),
+                ], $t['compared'] ? 'Nobody yet' : $notCompared)),
             ]),
         ]);
     }

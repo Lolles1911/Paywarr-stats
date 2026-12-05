@@ -26,6 +26,12 @@ class AdminOverview
     /** Tracearr counts a play once two minutes are watched, or it was marked watched. */
     public const COUNTED_MS = 120000;
 
+    /** At most this many plays of the 30 days are read (more would make the page slow). */
+    public const OVERVIEW_MAX_PLAYS = 3000;
+
+    /** Set when there were more plays than OVERVIEW_MAX_PLAYS. */
+    private ?string $incomplete = null;
+
     public function gather(array $customers, ?int $now = null): array
     {
         $now ??= time();
@@ -117,7 +123,13 @@ class AdminOverview
                 }
             });
             $attempt($this->tracearr->name(), function () use (&$titles, &$people, &$days, &$servers, $server, $customers, $now) {
-                foreach ($this->tracearr->history($now - 30 * 86400) as $play) {
+                $history = $this->tracearr->history($now - 30 * 86400, self::OVERVIEW_MAX_PLAYS);
+                if (count($history) >= self::OVERVIEW_MAX_PLAYS) {
+                    $back = min(array_map(fn ($play) => (int) strtotime((string) ($play['started_at'] ?? '')), $history));
+                    $this->incomplete = $this->tracearr->name() . ' had more than ' . number_format(self::OVERVIEW_MAX_PLAYS)
+                        . ' plays in 30 days: the numbers below are only complete from ' . date('M j', $back) . '.';
+                }
+                foreach ($history as $play) {
                     $name = (string) ($play['server_name'] ?? '');
                     $type = strtolower((string) ($play['server_type'] ?? ''));
                     $username = (string) ($play['user']['username'] ?? '');
@@ -222,6 +234,7 @@ class AdminOverview
             'paying' => count($emails),
             'posters' => $posters,
             'errors' => array_values(array_unique($errors)),
+            'incomplete' => $this->incomplete,
             'at' => $now,
         ];
     }

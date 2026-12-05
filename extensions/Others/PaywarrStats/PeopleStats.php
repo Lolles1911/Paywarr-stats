@@ -31,7 +31,11 @@ class PeopleStats
     /** @var array<int|string, array> customers by Paymenter user ID */
     private array $customers;
 
-    public function __construct(array $plays, array $customers, private readonly int $now)
+    /**
+     * $from: when not all plays could be read, the time from which they are
+     * complete; before it nobody is compared with the 30 days before.
+     */
+    public function __construct(array $plays, array $customers, private readonly int $now, private readonly ?int $from = null)
     {
         $this->plays = array_values(array_filter($plays, fn ($play) => ($play['ms'] ?? 0) >= self::PLAY_MS || !empty($play['watched'])));
         usort($this->plays, fn ($a, $b) => $b['started'] <=> $a['started']);
@@ -39,6 +43,12 @@ class PeopleStats
         foreach ($customers as $customer) {
             $this->customers[$customer['id']] = $customer;
         }
+    }
+
+    /** Whether all plays of the 60 days were read, so the last 30 days can be compared with the 30 before. */
+    public function compares(): bool
+    {
+        return $this->from === null || $this->from <= $this->now - 60 * self::DAY;
     }
 
     /** The last 30 days, or the 30 days before when $previous. */
@@ -101,7 +111,8 @@ class PeopleStats
             'ms_30' => $now['ms'],
             'plays_before' => $before['plays'],
             'ms_before' => $before['ms'],
-            'trend' => self::trend($before['ms'], $now['ms']),
+            'trend' => $this->compares() ? self::trend($before['ms'], $now['ms']) : null,
+            'compared' => $this->compares(),
             'last' => $plays[0]['started'] ?? null,
             'app' => (string) (array_key_first(array_filter($apps, fn ($n, $app) => $app !== '', ARRAY_FILTER_USE_BOTH)) ?? ''),
             'devices' => count($devices),
@@ -308,15 +319,17 @@ class PeopleStats
         uasort($top, fn ($a, $b) => $b['ms_30'] <=> $a['ms_30']);
 
         // Paying customers who watched an hour or more before and less than half of it now.
-        $less = array_filter($rows, fn ($row) => in_array($row['status'], ['active', 'suspended'], true) && empty($row['trial'])
+        $less = !$this->compares() ? [] : array_filter($rows, fn ($row) => in_array($row['status'], ['active', 'suspended'], true) && empty($row['trial'])
             && $row['ms_before'] >= 3600000 && $row['ms_30'] <= $row['ms_before'] / 2);
         uasort($less, fn ($a, $b) => ($a['ms_30'] - $a['ms_before']) <=> ($b['ms_30'] - $b['ms_before']));
-        $more = array_filter($rows, fn ($row) => $row['ms_30'] >= 3600000 && $row['ms_30'] >= max(1, $row['ms_before']) * 2);
+        $more = !$this->compares() ? [] : array_filter($rows, fn ($row) => $row['ms_30'] >= 3600000 && $row['ms_30'] >= max(1, $row['ms_before']) * 2);
         uasort($more, fn ($a, $b) => ($b['ms_30'] - $b['ms_before']) <=> ($a['ms_30'] - $a['ms_before']));
 
         $weeks = [];
         for ($i = 7; $i >= 0; $i--) {
-            $weeks[$this->now - ($i + 1) * 7 * self::DAY] = ['plays' => 0, 'ms' => 0, 'viewers' => []];
+            $start = $this->now - ($i + 1) * 7 * self::DAY;
+            // A week that begins before the plays are complete has fewer than it had.
+            $weeks[$start] = ['plays' => 0, 'ms' => 0, 'viewers' => [], 'partial' => $this->from !== null && $start < $this->from];
         }
         foreach ($this->plays as $play) {
             $age = $this->now - $play['started'];
@@ -356,6 +369,7 @@ class PeopleStats
             'top' => array_values(array_slice($top, 0, 10, true)),
             'less' => array_values(array_slice($less, 0, 15, true)),
             'more' => array_values(array_slice($more, 0, 10, true)),
+            'compared' => $this->compares(),
             'weeks' => $weeks,
             'months' => $months,
             'paying' => count($paying),

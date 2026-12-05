@@ -53,6 +53,14 @@ and whether it was transcoded) and from Silo (with Silo's app name), and
 Paymenter's subscriptions, invoices and tickets. That is kept for 10 minutes;
 **Refresh** fetches it again. A play counts once 2 minutes are watched.
 
+At most 20,000 plays are read from Tracearr (or Tautulli), and as many per
+Silo account (page by page, back to 60 days). A server with more than that in
+60 days gets a line under the heading saying back to when the plays are
+complete; then nobody is compared with the 30 days before ("Than before",
+"Watching less", "Watching more" show "—"), and the weeks before it are marked
+incomplete. The Stats overview reads up to 3,000 plays of its 30 days and says
+so the same way when there were more.
+
 
 ## Who sees viewing data
 

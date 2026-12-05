@@ -23,7 +23,7 @@ use Throwable;
 #[ExtensionMeta(
     name: 'Paywarr Stats',
     description: 'Shows each customer their own watch statistics from Tracearr or Silo, on a page in the client area.',
-    version: '1.22.0',
+    version: '1.23.0',
     author: 'Paywarr',
     url: 'https://github.com/Lolles1911/Paywarr-stats',
 )]
@@ -1696,6 +1696,9 @@ class PaywarrStats extends Extension
         }
         foreach ($overview['errors'] as $error) {
             $html .= '<p class="ps-card ps-note ps-warn">' . $e($error) . '</p>';
+        }
+        if (!empty($overview['incomplete'])) {
+            $html .= '<p class="ps-card ps-note">' . $e($overview['incomplete']) . '</p>';
         }
         $poster = function (int $number, string $title, string $class) use ($e, $posterBase, $overview): string {
             return '<span class="' . $class . '"><span class="ps-letter">' . $e(mb_strtoupper(mb_substr(trim($title) ?: '?', 0, 1))) . '</span>'

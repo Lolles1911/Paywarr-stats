@@ -106,7 +106,7 @@ class StatsCustomers extends Page implements HasTable
                 TextColumn::make('ms_30')->label('Watch time')->sortable()->alignEnd()
                     ->formatStateUsing(fn ($state) => self::duration((int) $state)),
                 TextColumn::make('trend')->label('Than before')->sortable()->alignEnd()->badge()
-                    ->state(fn (array $record) => $record['ms_30'] === 0 && $record['ms_before'] === 0 ? '—' : self::trendText($record['trend']))
+                    ->state(fn (array $record) => empty($record['compared']) || ($record['ms_30'] === 0 && $record['ms_before'] === 0) ? '—' : self::trendText($record['trend']))
                     ->color(fn (array $record) => $record['trend'] === null ? 'gray' : ($record['trend'] <= -50 ? 'danger' : ($record['trend'] < 0 ? 'warning' : 'success')))
                     ->tooltip('Watch time over the last 30 days against the 30 days before'),
                 TextColumn::make('last')->label('Last watched')->sortable()
@@ -202,7 +202,7 @@ class StatsCustomers extends Page implements HasTable
             Section::make('Viewing')->description('Watch time over the last 30 days against the 30 days before.')->columns(4)->schema([
                 TextEntry::make('plays')->label('Plays, 30 days')->state($c['plays_30'] . ' (before: ' . $c['plays_before'] . ')'),
                 TextEntry::make('time')->label('Watch time, 30 days')->state(self::duration($c['ms_30']) . ' (before: ' . self::duration($c['ms_before']) . ')'),
-                TextEntry::make('trend')->label('Than before')->badge()->state($c['ms_30'] === 0 && $c['ms_before'] === 0 ? 'Nothing watched' : self::trendText($c['trend']))
+                TextEntry::make('trend')->label('Than before')->badge()->state($c['ms_30'] === 0 && $c['ms_before'] === 0 ? 'Nothing watched' : (empty($c['compared']) ? '—' : self::trendText($c['trend'])))
                     ->color($c['trend'] === null ? 'gray' : ($c['trend'] <= -50 ? 'danger' : ($c['trend'] < 0 ? 'warning' : 'success'))),
                 TextEntry::make('last')->label('Last watched')->state(self::ago($c['last'])),
                 TextEntry::make('kinds')->label('Movies and episodes, 60 days')->state($c['movies'] . ' movies, ' . $c['episodes'] . ' episodes'),

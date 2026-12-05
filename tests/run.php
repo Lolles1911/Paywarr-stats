@@ -1196,6 +1196,73 @@ test('admin data: Tracearr down is said, Silo\'s still counted', function () {
     same(5, count($data['plays']), 'Silo\'s plays still there');
 });
 
+test('admin data: more plays than can be read are marked incomplete, and nobody is compared then', function () {
+    overviewFixture();
+    $now = time();
+    // 20,500 plays in 50 days, newest first: the first 20,000 reach back about 42 days.
+    $many = [];
+    for ($i = 0; $i < 20500; $i++) {
+        $many[] = ['started_at' => gmdate('Y-m-d\\TH:i:s\\Z', $now - 60 - $i * 210), 'server_type' => 'jellyfin', 'server_name' => 'Jelly A',
+            'user' => ['username' => 'ole'], 'duration_ms' => 1800000, 'media_type' => 'movie', 'media_title' => 'Film ' . $i];
+    }
+    stub('/_test/set', ['all_history' => $many]);
+    $data = siloStats()->gatherPeople(\App\Models\Service::$rows, $now);
+    same(['Tracearr'], array_keys($data['cut']), 'Tracearr cut off');
+    same($now - 60 - 19999 * 210, $data['cut']['Tracearr'], 'back to its 20,000th play');
+    same($data['cut']['Tracearr'], $data['from'], 'complete from then');
+    $stats = new \Paymenter\Extensions\Others\PaywarrStats\PeopleStats($data['plays'], $data['customers'], $now, $data['from']);
+    $t = $stats->trends($data['subscriptions']);
+    same([false, [], []], [$t['compared'], $t['less'], $t['more']], 'nobody watching less or more');
+    $ole = $stats->customer('ole@example.com');
+    same([null, false], [$ole['trend'], $ole['compared']], 'no trend for a customer');
+    same([true, true, false], [reset($t['weeks'])['partial'], array_values($t['weeks'])[1]['partial'], end($t['weeks'])['partial']], 'the weeks before it are marked');
+    require_once __DIR__ . '/../extensions/Others/PaywarrStats/Admin/StatsPage.php';
+    $text = \Paymenter\Extensions\Others\PaywarrStats\Admin\StatsPage::cutText('Tracearr', $data['from']);
+    ok(str_contains($text, 'Tracearr had more than 20,000 plays') && str_contains($text, date('M j', $data['from'])), 'said under the heading: ' . $text);
+
+    // Fewer than that: complete, compared as usual.
+    stub('/_test/set', ['all_history' => array_slice($many, 0, 300)]);
+    $data = siloStats()->gatherPeople(\App\Models\Service::$rows, $now);
+    same([[], null], [$data['cut'], $data['from']], 'complete');
+    same(true, (new \Paymenter\Extensions\Others\PaywarrStats\PeopleStats($data['plays'], $data['customers'], $now, $data['from']))->trends([])['compared'], 'compared');
+});
+
+test('silo: an account\'s plays are read page by page back to 60 days, not cut at 1,000', function () {
+    overviewFixture();
+    $now = time();
+    $plays = [];
+    for ($i = 0; $i < 1600; $i++) {   // one an hour: about 67 days, 1,440 of them in 60
+        $plays[] = ['id' => 'h' . $i, 'user_id' => '7', 'media_item_id' => 'mov-1', 'media_type' => 'movie', 'media_title' => 'Arrival Point',
+            'started_at' => gmdate('Y-m-d\\TH:i:s\\Z', $now - 60 - $i * 3600), 'ended_at' => gmdate('Y-m-d\\TH:i:s\\Z', $now - 60 - $i * 3600 + 3000), 'watched_seconds' => 3600, 'completed' => true];
+    }
+    $silo = state()['silo'];
+    $silo['history'] = ['7' => $plays];
+    stub('/_test/set', ['silo' => $silo]);
+    stub('/_test/clear-requests');
+    $data = siloStats()->gatherPeople(\App\Models\Service::$rows, $now);
+    $mine = array_filter($data['plays'], fn ($p) => $p['server_type'] === 'silo');
+    same(count(array_filter($plays, fn ($p) => strtotime($p['started_at']) >= $now - 60 * 86400)), count($mine), 'every play of the 60 days (more than 1,000)');
+    same(8, count(array_filter(state()['requests'], fn ($r) => $r['path'] === 'silo:/api/v2/admin/playback-history')), 'and no page after the one reaching back past 60 days');
+    same([], $data['cut'], 'complete');
+});
+
+test('overview: more plays in 30 days than it reads is said', function () {
+    overviewFixture();
+    $now = time();
+    $many = [];
+    for ($i = 0; $i < 3100; $i++) {
+        $many[] = ['started_at' => gmdate('Y-m-d\\TH:i:s\\Z', $now - 60 - $i * 600), 'server_type' => 'jellyfin', 'server_name' => 'Jelly A',
+            'user' => ['username' => 'ole'], 'duration_ms' => 1800000, 'media_type' => 'movie', 'media_title' => 'Film'];
+    }
+    stub('/_test/set', ['all_history' => $many]);
+    $overview = siloStats()->overview();
+    ok(str_contains((string) $overview['incomplete'], 'more than 3,000 plays in 30 days'), 'incomplete: ' . $overview['incomplete']);
+    ok(str_contains(siloStats()->adminHtml($overview), 'only complete from'), 'shown on the page');
+    stub('/_test/set', ['all_history' => array_slice($many, 0, 50)]);
+    \Illuminate\Support\Facades\Cache::$store = [];
+    same(null, siloStats()->overview()['incomplete'], 'not when all were read');
+});
+
 test('admin data: a source that is down keeps its plays from the last time it answered, and says from when', function () {
     overviewFixture();
     $all = siloStats()->gatherPeople(\App\Models\Service::$rows, time());

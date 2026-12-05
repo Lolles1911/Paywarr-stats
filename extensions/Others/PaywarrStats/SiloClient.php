@@ -39,8 +39,11 @@ class SiloClient
         return $this->call('/api/v2/admin/users/' . rawurlencode($accountId) . '/watch-summary', ['days' => max(1, min(365, $days))]);
     }
 
-    /** The account's latest plays, newest first, up to $max, in pages of up to 200. */
-    public function history(string $accountId, int $max = 200): array
+    /**
+     * The account's latest plays, newest first, up to $max, in pages of up to
+     * 200; with $since, no further pages once one reaches back before it.
+     */
+    public function history(string $accountId, int $max = 200, ?int $since = null): array
     {
         $plays = [];
         $cursor = null;
@@ -57,6 +60,10 @@ class SiloClient
                 }
             }
             $cursor = !empty($page['page']['has_more']) ? ($page['page']['next_cursor'] ?? null) : null;
+            $last = end($page['items']) ?: [];
+            if ($since !== null && ($ts = strtotime((string) ($last['started_at'] ?? ''))) !== false && $ts < $since) {
+                break;
+            }
         } while ($cursor !== null && count($plays) < $max);
 
         return $plays;
