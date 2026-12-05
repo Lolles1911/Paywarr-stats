@@ -36,7 +36,7 @@ class StatsServers extends Page
 
     protected function getHeaderActions(): array
     {
-        return [$this->refreshAction()];
+        return [$this->overviewAction(), $this->refreshAction()];
     }
 
     public function content(Schema $schema): Schema

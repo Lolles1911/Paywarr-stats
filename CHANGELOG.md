@@ -3,6 +3,15 @@
 What changed in each version of Paywarr Stats. Each section is also the text
 of its release on GitHub (`.github/release-notes.sh` puts it there).
 
+## 1.19.0 (2026-12-05)
+
+- **One item in the admin menu, with tabs.** With Paywarr 2.23, Viewing per
+  customer, Viewing per server and Rankings and trends share the sidebar item
+  **Viewing** and show each other as tabs at the top. With an older Paywarr they
+  stay separate items, as before.
+- **Stats overview** (everyone's plays, in the client area) is a button at the
+  top of those pages instead of an item in the menu.
+
 ## 1.18.1 (2026-12-05)
 
 - **"Your year, wrapped" opens your year.** The button on the dashboard card

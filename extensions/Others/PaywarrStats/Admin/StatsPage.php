@@ -4,6 +4,7 @@ namespace Paymenter\Extensions\Others\PaywarrStats\Admin;
 
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
+use Filament\Pages\Enums\SubNavigationPosition;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\HtmlString;
 use Paymenter\Extensions\Others\PaywarrStats\PaywarrStats;
@@ -36,11 +37,48 @@ trait StatsPage
         return self::paywarrMenu('sortOf') ?? parent::getNavigationSort();
     }
 
+    /** With Paywarr 2.23+: one sidebar item ("Viewing") for the three pages, and them as tabs. */
+    public static function getNavigationItems(): array
+    {
+        $menu = self::MENU;
+
+        return method_exists($menu, 'navigationItems')
+            ? $menu::navigationItems(static::class, fn (): array => parent::getNavigationItems())
+            : parent::getNavigationItems();
+    }
+
+    public function getSubNavigation(): array
+    {
+        $menu = self::MENU;
+
+        return (method_exists($menu, 'subNavigation') ? $menu::subNavigation(static::class) : []) ?: parent::getSubNavigation();
+    }
+
+    public static function getSubNavigationPosition(): SubNavigationPosition
+    {
+        return SubNavigationPosition::Top;
+    }
+
+    private const MENU = 'Paymenter\\Extensions\\Servers\\Wizarr\\Admin\\PaywarrMenu';
+
     private static function paywarrMenu(string $method): string|int|null
     {
-        $menu = 'Paymenter\\Extensions\\Servers\\Wizarr\\Admin\\PaywarrMenu';
+        $menu = self::MENU;
 
         return class_exists($menu) && method_exists($menu, $method) ? $menu::$method(static::class) : null;
+    }
+
+    /** "Stats overview": the page with everyone's plays, in the client area. */
+    protected function overviewAction(): Action
+    {
+        try {
+            $url = route('extensions.paywarr-stats.admin');
+        } catch (Throwable $e) {
+            $url = null;
+        }
+
+        return Action::make('overview')->label('Stats overview')->icon('ri-dashboard-3-line')->color('gray')
+            ->visible($url !== null)->url($url);
     }
 
     protected function people(): array

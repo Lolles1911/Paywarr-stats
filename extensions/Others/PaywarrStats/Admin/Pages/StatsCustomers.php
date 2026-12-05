@@ -4,7 +4,6 @@ namespace Paymenter\Extensions\Others\PaywarrStats\Admin\Pages;
 
 use Filament\Actions\Action;
 use Filament\Infolists\Components\TextEntry;
-use Filament\Navigation\NavigationItem;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\EmbeddedTable;
 use Filament\Schemas\Components\Grid;
@@ -47,20 +46,6 @@ class StatsCustomers extends Page implements HasTable
     #[Url]
     public ?int $customer = null;
 
-    /** Also the Stats overview (the page with everyone's plays, in the client area), first in the same group. */
-    public static function getNavigationItems(): array
-    {
-        $items = parent::getNavigationItems();
-        try {
-            $items[] = NavigationItem::make('Stats overview')->key('paywarr-stats-overview')->group(static::getNavigationGroup())
-                ->icon('ri-dashboard-3-line')->sort((int) static::getNavigationSort() - 1)->url(route('extensions.paywarr-stats.admin'));
-        } catch (Throwable $e) {
-            // Without the route there is nothing to link to.
-        }
-
-        return $items;
-    }
-
     public function getTitle(): string
     {
         $card = $this->customer ? $this->stats()->customer($this->customer) : null;
@@ -88,6 +73,7 @@ class StatsCustomers extends Page implements HasTable
                     round($r['ms_30'] / 3600000, 1), round($r['ms_before'] / 3600000, 1), $r['trend'] ?? '', $r['last'] ? date('Y-m-d', $r['last']) : '', $r['app'], $r['devices'],
                     $r['paid_total'], $r['currency'], $r['unpaid'], $r['requests']['used'] ?? '', $r['tickets'], $r['since'] ? date('Y-m-d', $r['since']) : ''], $this->stats()->customerRows()),
             ])->visible(fn () => $this->customer === null),
+            $this->overviewAction(),
             $this->refreshAction(),
         ];
     }
