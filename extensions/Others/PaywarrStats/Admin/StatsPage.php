@@ -90,7 +90,7 @@ trait StatsPage
     {
         if ($this->stats === null) {
             $data = $this->people();
-            $this->stats = new PeopleStats($data['plays'], $data['customers'], time());
+            $this->stats = new PeopleStats($data['plays'], $data['customers'], time(), $data['from'] ?? null);
         }
 
         return $this->stats;
@@ -152,8 +152,18 @@ trait StatsPage
             return 'Could not be read: ' . $e->getMessage();
         }
         $line = 'The last 60 days of plays from Tracearr and Silo, as of ' . date('H:i', (int) $data['at']) . '. A play counts after 2 minutes.';
+        foreach ($data['cut'] ?? [] as $source => $back) {
+            $line .= ' ' . self::cutText($source, (int) $back);
+        }
 
         return $data['errors'] ? $line . ' Not all could be read: ' . implode(' ', $data['errors']) : $line;
+    }
+
+    /** "Incomplete: …" for a source with more plays than could be read. */
+    public static function cutText(string $source, int $back): string
+    {
+        return 'Incomplete: ' . $source . ' had more than ' . number_format(PaywarrStats::PEOPLE_MAX_PLAYS) . ($source === 'Silo' ? ' plays on an account' : ' plays')
+            . ', so its plays are only complete from ' . date('M j', $back) . ', and nobody is compared with the 30 days before.';
     }
 
     public static function duration(int $ms): string

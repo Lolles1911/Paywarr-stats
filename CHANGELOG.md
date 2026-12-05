@@ -3,6 +3,18 @@
 What changed in each version of Paywarr Stats. Each section is also the text
 of its release on GitHub (`.github/release-notes.sh` puts it there).
 
+## 1.23.0 (2026-12-05)
+
+- **Silo's plays are no longer cut at 1,000 per account** on the admin pages:
+  they are read page by page back to the 60 days shown.
+- **More plays than can be read are said, not hidden.** A server with more
+  than 20,000 plays in 60 days (Tracearr or Tautulli, or a Silo account) gets
+  a line under the heading saying back to when the plays are complete. Then
+  nobody is compared with the 30 days before ("Than before", "Watching less"
+  and "Watching more" show "—" instead of a wrong comparison), and the weeks
+  before it are marked incomplete. The Stats overview does the same past its
+  3,000 plays of 30 days.
+
 ## 1.22.0 (2026-12-05)
 
 - **A source that is down no longer empties the page.** Tracearr (or
